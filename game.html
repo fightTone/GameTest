@@ -1,0 +1,848 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Vampirism</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { overflow: hidden; font-family: 'Segoe UI', sans-serif; background: #0d0818; }
+        #char-select {
+            position: fixed; inset: 0; z-index: 500;
+            background: linear-gradient(135deg, #0d0818 0%, #1a0d2e 60%, #2a0a1a 100%);
+            display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 32px;
+        }
+        #char-select h1 { color: #ff4466; font-size: 42px; letter-spacing: 6px; text-transform: uppercase; text-shadow: 0 0 30px #ff446688; }
+        #char-select p  { color: #aaa; font-size: 14px; }
+        .char-grid { display: flex; gap: 20px; flex-wrap: wrap; justify-content: center; }
+        .char-card {
+            width: 160px; background: rgba(255,255,255,0.04); border: 2px solid #44224488;
+            border-radius: 14px; padding: 16px 12px; cursor: pointer; text-align: center;
+            transition: border-color .2s, transform .2s, box-shadow .2s; color: #ccc;
+        }
+        .char-card:hover, .char-card.selected { border-color: #ff4466; transform: translateY(-4px); box-shadow: 0 0 24px #ff446644; }
+        .char-card canvas { border-radius: 8px; background: #1a0d2e; display: block; margin: 0 auto 10px; }
+        .char-card .name { font-size: 13px; font-weight: bold; color: #ff8899; }
+        .char-card .desc { font-size: 11px; color: #888; margin-top: 4px; }
+        .upload-card {
+            width: 160px; background: rgba(255,255,255,0.03); border: 2px dashed #554466;
+            border-radius: 14px; padding: 16px 12px; cursor: pointer; text-align: center;
+            transition: border-color .2s, transform .2s; color: #888;
+            display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-height: 200px;
+        }
+        .upload-card:hover { border-color: #ff4466; color: #ff8899; transform: translateY(-4px); }
+        .upload-card .icon { font-size: 36px; }
+        .upload-card .name { font-size: 13px; font-weight: bold; }
+        #enter-btn {
+            padding: 14px 48px; background: #ff4466; color: #fff; border: none;
+            border-radius: 30px; font-size: 16px; font-weight: bold; cursor: pointer;
+            letter-spacing: 2px; text-transform: uppercase; transition: background .2s, box-shadow .2s;
+            box-shadow: 0 0 20px #ff446666;
+        }
+        #enter-btn:hover    { background: #ff6688; box-shadow: 0 0 32px #ff446699; }
+        #enter-btn:disabled { background: #553344; color: #888; cursor: not-allowed; box-shadow: none; }
+        #loading {
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%);
+            color: #ff4466; font-size: 22px; z-index: 200; text-align: center; display: none;
+        }
+        #loading .spinner {
+            width: 48px; height: 48px; border: 4px solid #333; border-top-color: #ff4466;
+            border-radius: 50%; animation: spin 1s linear infinite; margin: 16px auto;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        #info {
+            position: absolute; top: 20px; left: 20px; color: #fff; background: rgba(0,0,0,0.72);
+            padding: 14px 18px; border-radius: 10px; font-size: 13px; z-index: 100;
+            border: 1px solid #8b0000; display: none;
+        }
+        #info h2 { color: #ff4466; font-size: 17px; margin-bottom: 8px; }
+        #info p  { margin: 4px 0; }
+        #info kbd { background: #444; padding: 2px 7px; border-radius: 4px; border: 1px solid #666; font-family: monospace; }
+        #hud {
+            position: absolute; bottom: 20px; left: 20px; color: #fff; background: rgba(0,0,0,0.72);
+            padding: 10px 18px; border-radius: 10px; font-size: 14px; z-index: 100;
+            border: 1px solid #8b0000; display: none;
+        }
+        #hud .label { color: #aaa; font-size: 10px; text-transform: uppercase; letter-spacing: 1px; }
+        #hud .value { color: #ff4466; font-size: 20px; font-weight: bold; }
+        #compass { position: absolute; top: 20px; right: 20px; z-index: 100; display: none; }
+        /* meet toast */
+        #meet-toast {
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -180%);
+            background: rgba(0,0,0,0.85); border: 1px solid #ff4466;
+            color: #fff; padding: 12px 28px; border-radius: 30px;
+            font-size: 15px; z-index: 300; pointer-events: none;
+            opacity: 0; transition: opacity .3s;
+            text-align: center; white-space: nowrap;
+        }
+        #meet-toast.show { opacity: 1; }
+        /* coords log */
+        #coords {
+            position: absolute; bottom: 20px; right: 20px; z-index: 100;
+            background: rgba(0,0,0,0.75); border: 1px solid #334;
+            color: #aaffcc; font-family: monospace; font-size: 12px;
+            padding: 10px 14px; border-radius: 8px; display: none;
+            min-width: 220px; line-height: 1.8;
+        }
+        #coords .me  { color: #ff8899; }
+        #coords .other { color: #88ccff; }
+    </style>
+</head>
+<body>
+<div id="char-select">
+    <h1>VAMPIRISM</h1>
+    <p>Choose your character — or upload your own GLB</p>
+    <div class="char-grid" id="char-grid"></div>
+    <button id="enter-btn" disabled>ENTER THE NIGHT</button>
+</div>
+<div id="loading"><div>Loading...</div><div class="spinner"></div></div>
+<div id="info">
+    <h2>VAMPIRISM</h2>
+    <p><kbd>Right Click</kbd> Move</p>
+    <p><kbd>Scroll</kbd> Zoom</p>
+</div>
+<div id="hud"><div class="label">State</div><div class="value" id="speed-text">Idle</div></div>
+<canvas id="compass" width="80" height="80"></canvas>
+<div id="meet-toast"></div>
+<div id="coords"></div>
+<input type="file" id="glb-upload" accept=".glb,.gltf" style="display:none">
+<script type="importmap">
+{
+    "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+    }
+}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+// ── Roster: add more characters here ─────────────────────────────────────────
+const ROSTER = [
+    { id:'vamp', name:'Crimson Vanguard', desc:'Vampire warrior',
+      path:'characters/Meshy_AI_Crimson_Vanguard_Vamp_0424042311_texture.glb' },
+];
+
+// ── Shared preview renderer ───────────────────────────────────────────────────
+const prevRenderer = new THREE.WebGLRenderer({ antialias:true, alpha:true });
+prevRenderer.setPixelRatio(window.devicePixelRatio);
+prevRenderer.outputColorSpace = THREE.SRGBColorSpace;
+prevRenderer.toneMapping = THREE.ACESFilmicToneMapping;
+prevRenderer.toneMappingExposure = 1.6;
+
+const prevScene  = new THREE.Scene();
+const prevCamera = new THREE.PerspectiveCamera(45, 1, 0.1, 100);
+prevCamera.position.set(0, 1.4, 3.8);
+prevCamera.lookAt(0, 0.9, 0);
+prevScene.add(new THREE.AmbientLight(0xffffff, 1.2));
+const pd = new THREE.DirectionalLight(0xc8d8ff, 3); pd.position.set(3,6,4); prevScene.add(pd);
+const pf = new THREE.DirectionalLight(0xff8866, 1.2); pf.position.set(-3,2,-2); prevScene.add(pf);
+
+const loader = new GLTFLoader();
+const previewMeshes = [];
+let selectedPath = null;
+let selectedCard = null;
+let previewAngle = 0;
+
+function selectCard(card, path) {
+    if (selectedCard) selectedCard.classList.remove('selected');
+    card.classList.add('selected');
+    selectedCard = card;
+    selectedPath = path;
+    document.getElementById('enter-btn').disabled = false;
+}
+
+function makeCharCard(entry) {
+    const card = document.createElement('div');
+    card.className = 'char-card';
+    const cvs = document.createElement('canvas');
+    cvs.width = 136; cvs.height = 160;
+    const nameEl = document.createElement('div'); nameEl.className = 'name'; nameEl.textContent = entry.name;
+    const descEl = document.createElement('div'); descEl.className = 'desc'; descEl.textContent = entry.desc;
+    card.append(cvs, nameEl, descEl);
+    document.getElementById('char-grid').appendChild(card);
+    card.addEventListener('click', () => selectCard(card, entry.path));
+
+    loader.load(entry.path, (gltf) => {
+        const mesh = gltf.scene;
+        const b1 = new THREE.Box3().setFromObject(mesh); const sz = new THREE.Vector3(); b1.getSize(sz);
+        mesh.scale.setScalar(1.8 / sz.y);
+        const b2 = new THREE.Box3().setFromObject(mesh); mesh.position.y = -b2.min.y;
+        previewMeshes.push({ cvs, mesh });
+    }, undefined, () => {
+        const ctx = cvs.getContext('2d');
+        ctx.fillStyle = '#1a0d2e'; ctx.fillRect(0,0,136,160);
+        ctx.font = '56px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('🧛', 68, 100);
+    });
+}
+
+function makeUploadCard() {
+    const card = document.createElement('div');
+    card.className = 'upload-card';
+    card.innerHTML = `<div class="icon">📁</div><div class="name">Upload GLB</div><div style="font-size:11px;color:#666">Your own character</div>`;
+    document.getElementById('char-grid').appendChild(card);
+    card.addEventListener('click', () => document.getElementById('glb-upload').click());
+
+    document.getElementById('glb-upload').addEventListener('change', (e) => {
+        const file = e.target.files[0]; if (!file) return;
+        const url = URL.createObjectURL(file);
+        card.className = 'char-card'; card.innerHTML = '';
+        const cvs = document.createElement('canvas'); cvs.width = 136; cvs.height = 160;
+        const nameEl = document.createElement('div'); nameEl.className = 'name';
+        nameEl.textContent = file.name.replace(/\.(glb|gltf)$/i,'');
+        const descEl = document.createElement('div'); descEl.className = 'desc'; descEl.textContent = 'Custom character';
+        card.append(cvs, nameEl, descEl);
+        selectCard(card, url);
+        loader.load(url, (gltf) => {
+            const mesh = gltf.scene;
+            const b1 = new THREE.Box3().setFromObject(mesh); const sz = new THREE.Vector3(); b1.getSize(sz);
+            mesh.scale.setScalar(1.8 / sz.y);
+            const b2 = new THREE.Box3().setFromObject(mesh); mesh.position.y = -b2.min.y;
+            previewMeshes.push({ cvs, mesh });
+        });
+    });
+}
+
+ROSTER.forEach(makeCharCard);
+makeUploadCard();
+setTimeout(() => { const f = document.querySelector('.char-card'); if(f) f.click(); }, 80);
+
+// Animate preview cards
+(function animatePreviews() {
+    requestAnimationFrame(animatePreviews);
+    previewAngle += 0.009;
+    previewMeshes.forEach(({ cvs, mesh }) => {
+        prevScene.add(mesh);
+        mesh.rotation.y = previewAngle;
+        prevRenderer.setSize(cvs.width, cvs.height);
+        prevRenderer.render(prevScene, prevCamera);
+        const ctx = cvs.getContext('2d');
+        ctx.clearRect(0,0,cvs.width,cvs.height);
+        ctx.drawImage(prevRenderer.domElement, 0, 0);
+        prevScene.remove(mesh);
+    });
+})();
+
+// ── Enter game ────────────────────────────────────────────────────────────────
+document.getElementById('enter-btn').addEventListener('click', () => {
+    document.getElementById('char-select').style.display = 'none';
+    ['loading','info','hud','compass','coords'].forEach(id => document.getElementById(id).style.display = id === 'loading' ? 'block' : 'block');
+    startGame(selectedPath);
+});
+
+// ── GAME ──────────────────────────────────────────────────────────────────────
+function startGame(charPath) {
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.8;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    document.body.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x1a0d2e);
+    scene.fog = new THREE.FogExp2(0x1a0d2e, 0.011);
+
+    // Camera — isometric follow, scroll to zoom
+    let camDist = 20;
+    const CAM_PITCH = 0.82; // radians
+    const camera = new THREE.PerspectiveCamera(55, window.innerWidth/window.innerHeight, 0.1, 1000);
+    const clock  = new THREE.Clock();
+
+    // Character
+    let pivot = null, mixer = null, anims = {}, curAnim = 'idle';
+    const WALK_SPEED = 6, ARRIVE = 0.18;
+    const dest = new THREE.Vector3();
+    let moving = false, charYaw = 0, targetYaw = 0;
+
+    // Click indicator
+    const indMat = new THREE.MeshBasicMaterial({ color:0x00ffcc, transparent:true, opacity:0, side:THREE.DoubleSide, depthWrite:false });
+    const indicator = new THREE.Mesh(new THREE.RingGeometry(0.2,0.42,32), indMat);
+    indicator.rotation.x = -Math.PI/2; indicator.position.y = 0.02; scene.add(indicator);
+    let indAge = 0;
+
+    // Lighting
+    scene.add(new THREE.AmbientLight(0xffffff, 1.4));
+    const moon = new THREE.DirectionalLight(0xc8d8ff, 3.5);
+    moon.position.set(20,40,15); moon.castShadow = true;
+    moon.shadow.mapSize.set(2048,2048);
+    moon.shadow.camera.near=0.5; moon.shadow.camera.far=200;
+    moon.shadow.camera.left=moon.shadow.camera.bottom=-60;
+    moon.shadow.camera.right=moon.shadow.camera.top=60;
+    moon.shadow.bias=-0.0002; scene.add(moon);
+    const fill = new THREE.DirectionalLight(0xffaa66,1.4); fill.position.set(-20,10,-10); scene.add(fill);
+    scene.add(new THREE.HemisphereLight(0x9966ff,0xff2244,0.9));
+    const rL=new THREE.PointLight(0xff2244,5,22); rL.position.set(-10,4,-8); scene.add(rL);
+    const pL=new THREE.PointLight(0xaa44ff,4,20); pL.position.set(12,5,12);  scene.add(pL);
+
+    // Ground
+    const gnd = new THREE.Mesh(new THREE.PlaneGeometry(300,300), new THREE.MeshStandardMaterial({color:0x3d2255,roughness:0.8,metalness:0.05}));
+    gnd.rotation.x=-Math.PI/2; gnd.receiveShadow=true; scene.add(gnd);
+    const grid=new THREE.GridHelper(300,60,0xaa66ff,0x6633aa); grid.position.y=0.01; scene.add(grid);
+    [{x:0,z:-25,c:0xff4466},{x:0,z:25,c:0x44aaff},{x:25,z:0,c:0x44ff88},{x:-25,z:0,c:0xffaa22}].forEach(({x,z,c})=>{
+        const m=new THREE.MeshStandardMaterial({color:c,emissive:c,emissiveIntensity:0.8});
+        const pole=new THREE.Mesh(new THREE.CylinderGeometry(0.12,0.12,3,8),m); pole.position.set(x,1.5,z); scene.add(pole);
+        const ball=new THREE.Mesh(new THREE.SphereGeometry(0.35,12,12),m); ball.position.set(x,3.4,z); scene.add(ball);
+    });
+
+    // Environment
+    function rnd(r){return(Math.random()-0.5)*r;}
+    for(let i=0;i<30;i++){
+        const m=new THREE.Mesh(new THREE.DodecahedronGeometry(Math.random()*1.2+0.3),new THREE.MeshStandardMaterial({color:0x5a4070,roughness:0.9}));
+        m.position.set(rnd(140),0,rnd(140)); m.rotation.set(Math.random()*2,Math.random()*6,Math.random()*2);
+        m.scale.y=0.5+Math.random()*0.5; m.castShadow=m.receiveShadow=true; scene.add(m);
+    }
+    for(let i=0;i<22;i++){
+        const h=Math.random()*4+3,g=new THREE.Group();
+        const tr=new THREE.Mesh(new THREE.CylinderGeometry(0.15,0.25,h,8),new THREE.MeshStandardMaterial({color:0x3a1a1a}));
+        tr.position.y=h/2; tr.castShadow=true; g.add(tr);
+        const lv=new THREE.Mesh(new THREE.ConeGeometry(1.8,3.5,8),new THREE.MeshStandardMaterial({color:0x224422,emissive:0x112211,emissiveIntensity:0.4}));
+        lv.position.y=h+1.5; lv.castShadow=true; g.add(lv);
+        g.position.set(rnd(120),0,rnd(120)); scene.add(g);
+    }
+    for(let i=0;i<8;i++){
+        const h=5+Math.random()*4,mat=new THREE.MeshStandardMaterial({color:0x7755bb,roughness:0.6,metalness:0.3}),g=new THREE.Group();
+        const col=new THREE.Mesh(new THREE.BoxGeometry(1.5,h,1.5),mat); col.position.y=h/2; col.castShadow=col.receiveShadow=true; g.add(col);
+        const cap=new THREE.Mesh(new THREE.BoxGeometry(2.2,0.5,2.2),mat); cap.position.y=h+0.25; g.add(cap);
+        g.position.set(rnd(80),0,rnd(80)); scene.add(g);
+    }
+
+    // Spawn character
+    function spawnCharacter(path) {
+        const gl = new GLTFLoader();
+        gl.load(path, (gltf) => {
+            const mesh = gltf.scene;
+            // Scale to 1.8 units tall
+            const b1=new THREE.Box3().setFromObject(mesh); const sz=new THREE.Vector3(); b1.getSize(sz);
+            mesh.scale.setScalar(1.8/sz.y);
+            // KEY FIX: shift mesh up inside pivot so feet sit at y=0
+            const b2=new THREE.Box3().setFromObject(mesh);
+            mesh.position.y = -b2.min.y;
+            mesh.traverse(c=>{
+                if(!c.isMesh) return;
+                c.castShadow=c.receiveShadow=true;
+                if(c.material){c.material.flatShading=false;c.material.needsUpdate=true;}
+            });
+            pivot=new THREE.Group(); pivot.add(mesh); scene.add(pivot);
+            if(gltf.animations?.length){
+                mixer=new THREE.AnimationMixer(mesh);
+                const map={};
+                gltf.animations.forEach(clip=>{
+                    const n=clip.name.toLowerCase();
+                    if(n.includes('idle')) map.idle=clip;
+                    else if(n.includes('run')) map.run=clip;
+                    else if(n.includes('walk')&&n.includes('back')) map.walkBack=clip;
+                    else if(n.includes('walk')) map.walk=clip;
+                    if(!map._f) map._f=clip;
+                });
+                ['idle','walk','run'].forEach(k=>{const c=map[k]||map._f; if(c) anims[k]=mixer.clipAction(c);});
+                if(anims.idle){anims.idle.play();curAnim='idle';}
+            }
+            document.getElementById('loading').style.display='none';
+        }, undefined, ()=>{ makeFallback(); document.getElementById('loading').style.display='none'; });
+    }
+
+    function makeFallback(){
+        pivot=new THREE.Group();
+        const body=new THREE.Mesh(new THREE.CapsuleGeometry(0.4,1,8,16),new THREE.MeshStandardMaterial({color:0x880022}));
+        body.position.y=1.2; body.castShadow=true; pivot.add(body);
+        const head=new THREE.Mesh(new THREE.SphereGeometry(0.35,16,16),new THREE.MeshStandardMaterial({color:0xffccaa}));
+        head.position.y=2.1; head.castShadow=true; pivot.add(head);
+        const em=new THREE.MeshBasicMaterial({color:0xff0000});
+        [-0.12,0.12].forEach(ex=>{const e=new THREE.Mesh(new THREE.SphereGeometry(0.06,8,8),em);e.position.set(ex,2.15,0.28);pivot.add(e);});
+        scene.add(pivot);
+    }
+
+    spawnCharacter(charPath);
+
+    // ── NPC ───────────────────────────────────────────────────────────────────
+    const NPC_SPEED      = 3;
+    const NPC_WAYPOINT_R = 18;   // roam radius
+    const MEET_DIST      = 2.8;  // how close = "meeting"
+
+    let npcPivot   = null;
+    let npcMixer   = null;
+    let npcAnims   = {};
+    let npcCurAnim = 'idle';
+    let npcYaw     = 0;
+    let npcTargetYaw = 0;
+    let npcDest    = new THREE.Vector3();
+    let npcMoving  = false;
+    let npcWaypointTimer = 0;
+    let meeting    = false;
+    let meetTimer  = 0;
+
+    // Floating name tag above NPC
+    function makeNameTag(text) {
+        const canvas = document.createElement('canvas');
+        canvas.width = 256; canvas.height = 64;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = 'rgba(0,0,0,0.7)';
+        ctx.roundRect(4, 4, 248, 56, 12);
+        ctx.fill();
+        ctx.fillStyle = '#ff8899';
+        ctx.font = 'bold 26px Segoe UI, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(text, 128, 32);
+        const tex = new THREE.CanvasTexture(canvas);
+        const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false });
+        const sprite = new THREE.Sprite(mat);
+        sprite.scale.set(2.4, 0.6, 1);
+        sprite.position.y = 2.6;
+        return sprite;
+    }
+
+    function pickNpcWaypoint() {
+        const angle = Math.random() * Math.PI * 2;
+        const r     = 6 + Math.random() * NPC_WAYPOINT_R;
+        npcDest.set(Math.cos(angle) * r, 0, Math.sin(angle) * r);
+        npcMoving = true;
+        playNpcAnim('walk');
+    }
+
+    function playNpcAnim(name) {
+        if (!npcMixer || !npcAnims[name] || npcCurAnim === name) return;
+        const prev = npcAnims[npcCurAnim], next = npcAnims[name];
+        if (prev) prev.fadeOut(0.2);
+        next.reset().setLoop(THREE.LoopRepeat, Infinity).fadeIn(0.2).play();
+        npcCurAnim = name;
+    }
+
+    // Spawn NPC using same GLB, tinted blue so you can tell them apart
+    function spawnNPC(path) {
+        const gl = new GLTFLoader();
+        gl.load(path, (gltf) => {
+            const mesh = gltf.scene;
+            const b1 = new THREE.Box3().setFromObject(mesh);
+            const sz  = new THREE.Vector3(); b1.getSize(sz);
+            mesh.scale.setScalar(1.8 / sz.y);
+            const b2 = new THREE.Box3().setFromObject(mesh);
+            mesh.position.y = -b2.min.y;
+
+            // Tint NPC blue so it's visually distinct
+            mesh.traverse(c => {
+                if (!c.isMesh) return;
+                c.castShadow = c.receiveShadow = true;
+                if (c.material) {
+                    c.material = c.material.clone();
+                    c.material.color.multiplyScalar(0.5);
+                    c.material.color.b = Math.min(1, c.material.color.b + 0.6);
+                    c.material.emissive = new THREE.Color(0x002244);
+                    c.material.emissiveIntensity = 0.3;
+                    c.material.needsUpdate = true;
+                }
+            });
+
+            npcPivot = new THREE.Group();
+            npcPivot.add(mesh);
+            npcPivot.position.set(10, 0, 10);  // start away from player
+            npcPivot.add(makeNameTag('Shadow'));
+            scene.add(npcPivot);
+
+            if (gltf.animations?.length) {
+                npcMixer = new THREE.AnimationMixer(mesh);
+                const map = {};
+                gltf.animations.forEach(clip => {
+                    const n = clip.name.toLowerCase();
+                    if (n.includes('idle'))                        map.idle = clip;
+                    else if (n.includes('run'))                    map.run  = clip;
+                    else if (n.includes('walk')&&n.includes('back')) map.walkBack = clip;
+                    else if (n.includes('walk'))                   map.walk = clip;
+                    if (!map._f) map._f = clip;
+                });
+                ['idle','walk','run'].forEach(k => {
+                    const c = map[k] || map._f; if (c) npcAnims[k] = npcMixer.clipAction(c);
+                });
+                if (npcAnims.idle) { npcAnims.idle.play(); npcCurAnim = 'idle'; }
+            }
+
+            pickNpcWaypoint();
+        }, undefined, () => {
+            // fallback NPC
+            npcPivot = new THREE.Group();
+            const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.4,1,8,16), new THREE.MeshStandardMaterial({color:0x002288}));
+            body.position.y = 1.2; npcPivot.add(body);
+            const head = new THREE.Mesh(new THREE.SphereGeometry(0.35,16,16), new THREE.MeshStandardMaterial({color:0xaaccff}));
+            head.position.y = 2.1; npcPivot.add(head);
+            npcPivot.position.set(10,0,10);
+            npcPivot.add(makeNameTag('Shadow'));
+            scene.add(npcPivot);
+            pickNpcWaypoint();
+        });
+    }
+
+    spawnNPC(charPath);
+
+    // ── Meet toast ────────────────────────────────────────────────────────────
+    const toast = document.getElementById('meet-toast');
+    let toastTimeout = null;
+    function showToast(msg) {
+        toast.textContent = msg;
+        toast.classList.add('show');
+        clearTimeout(toastTimeout);
+        toastTimeout = setTimeout(() => toast.classList.remove('show'), 3000);
+    }
+
+    // ── Multiplayer ───────────────────────────────────────────────────────────
+    const remotePlayers = new Map(); // id -> { pivot, mixer, anims, curAnim, yaw, tx, tz, tyaw }
+    let myId = null;
+
+    function makeRemotePivot(glbUrl, onDone) {
+        const gl = new GLTFLoader();
+        gl.load(glbUrl, (gltf) => {
+            const mesh = gltf.scene;
+            const b1 = new THREE.Box3().setFromObject(mesh);
+            const sz  = new THREE.Vector3(); b1.getSize(sz);
+            mesh.scale.setScalar(1.8 / sz.y);
+            const b2 = new THREE.Box3().setFromObject(mesh);
+            mesh.position.y = -b2.min.y;
+            mesh.traverse(c => {
+                if (!c.isMesh) return;
+                c.castShadow = c.receiveShadow = true;
+                if (c.material) { c.material.flatShading = false; c.material.needsUpdate = true; }
+            });
+            const p = new THREE.Group();
+            p.add(mesh);
+            let rm = null, ra = {}, rc = 'idle';
+            if (gltf.animations?.length) {
+                rm = new THREE.AnimationMixer(mesh);
+                const map = {};
+                gltf.animations.forEach(clip => {
+                    const n = clip.name.toLowerCase();
+                    if (n.includes('idle'))                        map.idle = clip;
+                    else if (n.includes('run'))                    map.run  = clip;
+                    else if (n.includes('walk')&&n.includes('back')) map.walkBack = clip;
+                    else if (n.includes('walk'))                   map.walk = clip;
+                    if (!map._f) map._f = clip;
+                });
+                ['idle','walk','run'].forEach(k => { const c=map[k]||map._f; if(c) ra[k]=rm.clipAction(c); });
+                if (ra.idle) { ra.idle.play(); rc = 'idle'; }
+            }
+            onDone({ pivot: p, mixer: rm, anims: ra, curAnim: rc, yaw: 0, tx: 0, tz: 0, tyaw: 0 });
+        }, undefined, () => {
+            onDone(_makeFallbackRemote());
+        });
+    }
+
+    function _makeFallbackRemote() {
+        const p = new THREE.Group();
+        const b = new THREE.Mesh(new THREE.CapsuleGeometry(0.4,1,8,16),
+            new THREE.MeshStandardMaterial({color:0x002299, emissive:0x001144, emissiveIntensity:0.6}));
+        b.position.y = 1.2; p.add(b);
+        const h = new THREE.Mesh(new THREE.SphereGeometry(0.35,16,16),
+            new THREE.MeshStandardMaterial({color:0xaaccff}));
+        h.position.y = 2.1; p.add(h);
+        return { pivot: p, mixer: null, anims: {}, curAnim: 'idle', yaw: 0, tx: 0, tz: 0, tyaw: 0 };
+    }
+
+    function addRemote(id, glbUrl) {
+        // If already exists (was a fallback), remove it first
+        removeRemote(id);
+        makeRemotePivot(glbUrl, (rp) => {
+            rp.pivot.add(makeNameTag('P' + id));
+            scene.add(rp.pivot);
+            remotePlayers.set(id, rp);
+        });
+    }
+
+    function addRemoteFallback(id) {
+        if (remotePlayers.has(id)) return;
+        const rp = _makeFallbackRemote();
+        rp.pivot.add(makeNameTag('P' + id));
+        scene.add(rp.pivot);
+        remotePlayers.set(id, rp);
+    }
+
+    function removeRemote(id) {
+        const rp = remotePlayers.get(id);
+        if (rp) { scene.remove(rp.pivot); remotePlayers.delete(id); }
+    }
+
+    function playRemoteAnim(rp, name) {
+        if (!rp.mixer || !rp.anims[name] || rp.curAnim === name) return;
+        const prev = rp.anims[rp.curAnim], next = rp.anims[name];
+        if (prev) prev.fadeOut(0.2);
+        next.reset().setLoop(THREE.LoopRepeat, Infinity).fadeIn(0.2).play();
+        rp.curAnim = name;
+    }
+
+    function updateRemotePlayers(dt) {
+        remotePlayers.forEach(rp => {
+            if (rp.mixer) rp.mixer.update(dt);
+            // Smooth interpolation toward server position
+            rp.pivot.position.x += (rp.tx - rp.pivot.position.x) * 14 * dt;
+            rp.pivot.position.z += (rp.tz - rp.pivot.position.z) * 14 * dt;
+            rp.pivot.position.y = 0;
+            let diff = rp.tyaw - rp.yaw;
+            while (diff >  Math.PI) diff -= Math.PI * 2;
+            while (diff < -Math.PI) diff += Math.PI * 2;
+            rp.yaw += diff * 12 * dt;
+            rp.pivot.rotation.y = rp.yaw;
+        });
+    }
+
+    // Connect to WS server
+    let ws = null;
+    let wsSendTimer = 0;
+    let pendingGlbId = null;   // id of the player whose GLB binary is arriving next
+
+    // Fetch our own GLB as ArrayBuffer so we can send it over WS
+    async function fetchGlbBuffer(path) {
+        // If it's a blob URL (uploaded file), fetch it directly
+        // If it's a server path, fetch from server
+        const res = await fetch(path);
+        return await res.arrayBuffer();
+    }
+
+    try {
+        ws = new WebSocket(`ws://${location.host}`);
+        ws.binaryType = 'arraybuffer';
+
+        ws.onopen = async () => {
+            console.log('[WS] connected');
+            // Send our GLB to the server so others can load it
+            try {
+                const buf = await fetchGlbBuffer(charPath);
+                ws.send(buf);
+            } catch(e) { console.warn('[WS] could not send GLB', e); }
+        };
+
+        ws.onerror = () => console.warn('[WS] not available — solo mode');
+
+        ws.onmessage = (e) => {
+            // Binary frame = GLB data for pendingGlbId
+            if (e.data instanceof ArrayBuffer) {
+                if (pendingGlbId !== null) {
+                    const blob = new Blob([e.data], { type: 'model/gltf-binary' });
+                    const url  = URL.createObjectURL(blob);
+                    addRemote(pendingGlbId, url);
+                    pendingGlbId = null;
+                }
+                return;
+            }
+
+            const msg = JSON.parse(e.data);
+
+            if (msg.type === 'init') {
+                myId = msg.id;
+                // Other players already in — we'll get their GLBs via glb_header + binary
+                msg.players.forEach(s => {
+                    if (s.id !== myId) {
+                        // Placeholder until their GLB arrives
+                        addRemoteFallback(s.id);
+                    }
+                });
+
+            } else if (msg.type === 'join') {
+                showToast(`🧛 Player ${msg.state.id} entered the night`);
+                // Their GLB will arrive as glb_header + binary shortly
+
+            } else if (msg.type === 'glb_header') {
+                // Next binary frame is the GLB for this player
+                pendingGlbId = msg.id;
+
+            } else if (msg.type === 'update') {
+                const rp = remotePlayers.get(msg.state.id);
+                if (rp) {
+                    rp.tx = msg.state.x; rp.tz = msg.state.z; rp.tyaw = msg.state.yaw;
+                    playRemoteAnim(rp, msg.state.anim || 'idle');
+                }
+
+            } else if (msg.type === 'leave') {
+                removeRemote(msg.id);
+                showToast(`Player ${msg.id} left`);
+            }
+        };
+    } catch(e) { console.warn('[WS] unavailable'); }
+
+    function sendState() {
+        if (!ws || ws.readyState !== 1 || !pivot) return;
+        ws.send(JSON.stringify({ type: 'update', state: {
+            x: pivot.position.x, z: pivot.position.z,
+            yaw: charYaw, anim: moving ? 'walk' : 'idle',
+        }}));
+    }
+
+    // ── Coords log ────────────────────────────────────────────────────────────
+    const coordsEl = document.getElementById('coords');
+    function updateCoords() {
+        if (!pivot) return;
+        const f = n => parseFloat(n).toFixed(1);
+        let html = `<span class="me">YOU (P${myId||'?'})&nbsp; x:${f(pivot.position.x)} z:${f(pivot.position.z)}</span>`;
+        remotePlayers.forEach((rp, id) => {
+            html += `<br><span class="other">P${id}&nbsp; x:${f(rp.pivot.position.x)} z:${f(rp.pivot.position.z)}</span>`;
+        });
+        if (npcPivot) {
+            html += `<br><span style="color:#aaffaa">NPC&nbsp; x:${f(npcPivot.position.x)} z:${f(npcPivot.position.z)}</span>`;
+        }
+        coordsEl.innerHTML = html;
+    }
+    function updateNPC(dt) {
+        if (!npcPivot) return;
+        if (npcMixer) npcMixer.update(dt);
+
+        // Check meeting with player
+        if (pivot) {
+            const dx = pivot.position.x - npcPivot.position.x;
+            const dz = pivot.position.z - npcPivot.position.z;
+            const dist = Math.sqrt(dx*dx + dz*dz);
+
+            if (dist < MEET_DIST) {
+                if (!meeting) {
+                    meeting = true;
+                    meetTimer = 0;
+                    npcMoving = false;
+                    playNpcAnim('idle');
+                    // NPC faces player
+                    npcYaw = Math.atan2(dx, dz);
+                    npcPivot.rotation.y = npcYaw;
+                    showToast('✨ Two vampires meet in the night...');
+                }
+                meetTimer += dt;
+                // After 4s of meeting, NPC wanders off
+                if (meetTimer > 4) { meeting = false; pickNpcWaypoint(); }
+                return;
+            } else {
+                meeting = false;
+            }
+        }
+
+        // Waypoint patrol
+        npcWaypointTimer += dt;
+        if (!npcMoving || npcWaypointTimer > 8) {
+            npcWaypointTimer = 0;
+            pickNpcWaypoint();
+        }
+
+        if (npcMoving) {
+            const dx = npcDest.x - npcPivot.position.x;
+            const dz = npcDest.z - npcPivot.position.z;
+            const dist = Math.sqrt(dx*dx + dz*dz);
+
+            if (dist < 0.3) {
+                npcMoving = false;
+                playNpcAnim('idle');
+                npcWaypointTimer = 0;
+            } else {
+                npcTargetYaw = Math.atan2(dx, dz);
+                let diff = npcTargetYaw - npcYaw;
+                while (diff >  Math.PI) diff -= Math.PI * 2;
+                while (diff < -Math.PI) diff += Math.PI * 2;
+                npcYaw += diff * 10 * dt;
+                npcPivot.rotation.y = npcYaw;
+                const step = Math.min(NPC_SPEED * dt, dist);
+                npcPivot.position.x += (dx/dist) * step;
+                npcPivot.position.z += (dz/dist) * step;
+                npcPivot.position.y = 0;
+            }
+        }
+    }
+    const ray=new THREE.Raycaster(), groundPlane=new THREE.Plane(new THREE.Vector3(0,1,0),0);
+    const hit=new THREE.Vector3(), mouse=new THREE.Vector2();
+    window.addEventListener('contextmenu', e=>{
+        e.preventDefault();
+        mouse.x=(e.clientX/window.innerWidth)*2-1;
+        mouse.y=-(e.clientY/window.innerHeight)*2+1;
+        ray.setFromCamera(mouse,camera);
+        if(ray.ray.intersectPlane(groundPlane,hit)){
+            dest.set(hit.x,0,hit.z); moving=true; playAnim('walk');
+            indicator.position.set(hit.x,0.02,hit.z);
+            indMat.opacity=0.9; indicator.scale.setScalar(1); indAge=0;
+        }
+    });
+
+    // Scroll to zoom
+    window.addEventListener('wheel', e=>{
+        camDist=Math.max(6,Math.min(50,camDist+e.deltaY*0.025));
+    },{passive:true});
+
+    function playAnim(name){
+        if(!mixer||!anims[name]||curAnim===name) return;
+        const prev=anims[curAnim],next=anims[name];
+        if(prev) prev.fadeOut(0.2);
+        next.reset().setLoop(THREE.LoopRepeat,Infinity).fadeIn(0.2).play();
+        curAnim=name;
+    }
+
+    function updateCharacter(dt){
+        if(!pivot) return;
+        if(moving){
+            const dx=dest.x-pivot.position.x, dz=dest.z-pivot.position.z;
+            const dist=Math.sqrt(dx*dx+dz*dz);
+            if(dist<ARRIVE){
+                pivot.position.set(dest.x,0,dest.z); moving=false; playAnim('idle');
+            } else {
+                targetYaw=Math.atan2(dx,dz);
+                let diff=targetYaw-charYaw;
+                while(diff>Math.PI) diff-=Math.PI*2;
+                while(diff<-Math.PI) diff+=Math.PI*2;
+                charYaw+=diff*12*dt;
+                pivot.rotation.y=charYaw;
+                const step=Math.min(WALK_SPEED*dt,dist);
+                pivot.position.x+=(dx/dist)*step;
+                pivot.position.z+=(dz/dist)*step;
+                pivot.position.y=0;
+            }
+        }
+        document.getElementById('speed-text').textContent=moving?'Walking':'Idle';
+    }
+
+    function updateCamera(dt){
+        if(!pivot) return;
+        const tx=pivot.position.x;
+        const tz=pivot.position.z+camDist*Math.sin(CAM_PITCH);
+        const ty=camDist*Math.cos(CAM_PITCH)*0.85+1.5;
+        camera.position.lerp(new THREE.Vector3(tx,ty,tz), 1-Math.pow(0.001,dt));
+        camera.lookAt(pivot.position.x,1,pivot.position.z);
+    }
+
+    function updateIndicator(dt){
+        if(indMat.opacity<=0) return;
+        indAge+=dt; indMat.opacity=Math.max(0,0.9-indAge/0.7);
+        indicator.scale.setScalar(1+indAge*2);
+    }
+
+    const cctx=document.getElementById('compass').getContext('2d');
+    function drawCompass(){
+        cctx.clearRect(0,0,80,80);
+        cctx.beginPath(); cctx.arc(40,40,36,0,Math.PI*2);
+        cctx.fillStyle='rgba(0,0,0,0.72)'; cctx.fill();
+        cctx.strokeStyle='#8b0000'; cctx.lineWidth=2; cctx.stroke();
+        cctx.save(); cctx.translate(40,40); cctx.rotate(-charYaw);
+        [{l:'N',a:0,c:'#ff4466'},{l:'E',a:Math.PI/2,c:'#44ff88'},{l:'S',a:Math.PI,c:'#44aaff'},{l:'W',a:-Math.PI/2,c:'#ffaa22'}]
+        .forEach(({l,a,c})=>{cctx.save();cctx.rotate(a);cctx.fillStyle=c;cctx.font='bold 11px sans-serif';cctx.textAlign='center';cctx.textBaseline='middle';cctx.fillText(l,0,-26);cctx.restore();});
+        cctx.beginPath(); cctx.moveTo(0,-18); cctx.lineTo(5,5); cctx.lineTo(-5,5);
+        cctx.closePath(); cctx.fillStyle='#ff4466'; cctx.fill(); cctx.restore();
+    }
+
+    window.addEventListener('resize',()=>{
+        camera.aspect=window.innerWidth/window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth,window.innerHeight);
+    });
+
+    (function animate(){
+        requestAnimationFrame(animate);
+        const dt=Math.min(clock.getDelta(),0.1);
+        if(mixer) mixer.update(dt);
+        updateCharacter(dt);
+        updateNPC(dt);
+        updateRemotePlayers(dt);
+        updateCamera(dt);
+        updateIndicator(dt);
+        drawCompass();
+        updateCoords();
+        // Send position to server ~20 times/sec
+        wsSendTimer += dt;
+        if (wsSendTimer >= 0.05) { wsSendTimer = 0; sendState(); }
+        renderer.render(scene,camera);
+    })();
+}
+</script>
+</body>
+</html>

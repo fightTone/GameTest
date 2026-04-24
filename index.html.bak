@@ -1,0 +1,644 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Vampirism - Character Controller</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { overflow: hidden; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        #info {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            color: #fff;
+            background: rgba(0,0,0,0.8);
+            padding: 20px;
+            border-radius: 10px;
+            font-size: 14px;
+            z-index: 100;
+            border: 1px solid #8b0000;
+        }
+        #info h2 { margin-bottom: 10px; color: #dc143c; font-size: 20px; }
+        #info p { margin: 8px 0; }
+        #info kbd {
+            background: #333;
+            padding: 3px 10px;
+            border-radius: 4px;
+            border: 1px solid #555;
+            font-family: monospace;
+        }
+        #loading {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: #dc143c;
+            font-size: 24px;
+            z-index: 200;
+            text-align: center;
+        }
+        #loading .spinner {
+            width: 50px;
+            height: 50px;
+            border: 4px solid #333;
+            border-top-color: #dc143c;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin: 20px auto;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        #hud {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            color: #fff;
+            background: rgba(0,0,0,0.8);
+            padding: 15px 25px;
+            border-radius: 10px;
+            font-size: 16px;
+            z-index: 100;
+            border: 1px solid #8b0000;
+            min-width: 150px;
+        }
+        #hud .label { color: #888; font-size: 12px; text-transform: uppercase; }
+        #hud .value { color: #dc143c; font-size: 20px; font-weight: bold; }
+        #crosshair {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 20px;
+            height: 20px;
+            z-index: 50;
+            pointer-events: none;
+        }
+        #crosshair::before, #crosshair::after {
+            content: '';
+            position: absolute;
+            background: rgba(255,255,255,0.5);
+        }
+        #crosshair::before {
+            width: 2px;
+            height: 100%;
+            left: 50%;
+            transform: translateX(-50%);
+        }
+        #crosshair::after {
+            width: 100%;
+            height: 2px;
+            top: 50%;
+            transform: translateY(-50%);
+        }
+    </style>
+</head>
+<body>
+    <div id="loading">
+        <div>Loading Vampire...</div>
+        <div class="spinner"></div>
+    </div>
+    <div id="info">
+        <h2>VAMPIRISM</h2>
+        <p><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> Move</p>
+        <p><kbd>SHIFT</kbd> Sprint</p>
+        <p><kbd>SPACE</kbd> Jump</p>
+        <p><kbd>C</kbd> Crouch</p>
+    </div>
+    <div id="hud">
+        <div class="label">Movement</div>
+        <div class="value" id="speed-text">Idle</div>
+    </div>
+    <div id="crosshair"></div>
+
+    <script type="importmap">
+    {
+        "imports": {
+            "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+            "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+        }
+    }
+    </script>
+    
+    <script type="module">
+        import * as THREE from 'three';
+        import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+        const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.2;
+        renderer.outputColorSpace = THREE.SRGBColorSpace;
+        document.body.appendChild(renderer.domElement);
+
+        const clock = new THREE.Clock();
+        let character, mixer, animations = {};
+        let currentAnimation = 'idle';
+        let modelHeight = 2;
+
+        const state = {
+            moveForward: false,
+            moveBackward: false,
+            moveLeft: false,
+            moveRight: false,
+            isRunning: false,
+            isJumping: false,
+            isCrouching: false,
+            velocity: new THREE.Vector3(),
+            characterYaw: 0,
+            walkTime: 0,
+            targetRotation: 0
+        };
+
+        const WALK_SPEED = 4;
+        const RUN_SPEED = 8;
+        const CROUCH_SPEED = 2;
+        const JUMP_FORCE = 10;
+        const GRAVITY = 30;
+        const GROUND_Y = 0;
+
+        function init() {
+            scene.background = new THREE.Color(0x1a1020);
+            scene.fog = new THREE.FogExp2(0x1a1020, 0.015);
+
+            setupLighting();
+            createGround();
+            createEnvironment();
+            loadCharacter();
+            setupControls();
+            
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+
+            animate();
+        }
+
+        function setupLighting() {
+            const ambientLight = new THREE.AmbientLight(0x404060, 0.4);
+            scene.add(ambientLight);
+
+            const moonLight = new THREE.DirectionalLight(0x8888cc, 1.5);
+            moonLight.position.set(30, 50, 20);
+            moonLight.castShadow = true;
+            moonLight.shadow.mapSize.width = 2048;
+            moonLight.shadow.mapSize.height = 2048;
+            moonLight.shadow.camera.near = 0.5;
+            moonLight.shadow.camera.far = 150;
+            moonLight.shadow.camera.left = -50;
+            moonLight.shadow.camera.right = 50;
+            moonLight.shadow.camera.top = 50;
+            moonLight.shadow.camera.bottom = -50;
+            moonLight.shadow.bias = -0.0001;
+            scene.add(moonLight);
+
+            const bloodLight = new THREE.PointLight(0xff2222, 2, 30);
+            bloodLight.position.set(-15, 3, -10);
+            scene.add(bloodLight);
+
+            const purpleLight = new THREE.PointLight(0x8800ff, 1.5, 25);
+            purpleLight.position.set(10, 4, 15);
+            scene.add(purpleLight);
+
+            const hemisphereLight = new THREE.HemisphereLight(0x8899cc, 0x222233, 0.5);
+            scene.add(hemisphereLight);
+        }
+
+        function createGround() {
+            const groundGeo = new THREE.PlaneGeometry(200, 200, 100, 100);
+            const groundMat = new THREE.MeshStandardMaterial({
+                color: 0x2a2035,
+                roughness: 0.85,
+                metalness: 0.1
+            });
+            const ground = new THREE.Mesh(groundGeo, groundMat);
+            ground.rotation.x = -Math.PI / 2;
+            ground.receiveShadow = true;
+            scene.add(ground);
+
+            const grid = new THREE.GridHelper(200, 100, 0x3a2a4a, 0x2a1a3a);
+            grid.position.y = 0.01;
+            scene.add(grid);
+        }
+
+        function createEnvironment() {
+            for (let i = 0; i < 40; i++) {
+                const rockGeo = new THREE.DodecahedronGeometry(Math.random() * 1.5 + 0.3);
+                const rockMat = new THREE.MeshStandardMaterial({
+                    color: 0x3a3040,
+                    roughness: 0.9,
+                    metalness: 0.1
+                });
+                const rock = new THREE.Mesh(rockGeo, rockMat);
+                rock.position.set(
+                    (Math.random() - 0.5) * 150,
+                    Math.random() * 0.3,
+                    (Math.random() - 0.5) * 150
+                );
+                rock.rotation.set(Math.random() * 2, Math.random() * 6, Math.random() * 2);
+                rock.scale.y = 0.5 + Math.random() * 0.5;
+                rock.castShadow = true;
+                rock.receiveShadow = true;
+                scene.add(rock);
+            }
+
+            for (let i = 0; i < 25; i++) {
+                const treeGroup = new THREE.Group();
+                const height = Math.random() * 4 + 3;
+                const trunkGeo = new THREE.CylinderGeometry(0.15, 0.25, height, 8);
+                const trunkMat = new THREE.MeshStandardMaterial({ 
+                    color: 0x2a1a1a, 
+                    roughness: 0.9 
+                });
+                const trunk = new THREE.Mesh(trunkGeo, trunkMat);
+                trunk.position.y = height / 2;
+                trunk.castShadow = true;
+                treeGroup.add(trunk);
+
+                const leavesGeo = new THREE.ConeGeometry(2, 4, 8);
+                const leavesMat = new THREE.MeshStandardMaterial({ 
+                    color: 0x1a2a1a, 
+                    roughness: 0.8 
+                });
+                const leaves = new THREE.Mesh(leavesGeo, leavesMat);
+                leaves.position.y = height + 1.5;
+                leaves.castShadow = true;
+                treeGroup.add(leaves);
+
+                treeGroup.position.set(
+                    (Math.random() - 0.5) * 120,
+                    0,
+                    (Math.random() - 0.5) * 120
+                );
+                scene.add(treeGroup);
+            }
+
+            for (let i = 0; i < 8; i++) {
+                const pillarGroup = new THREE.Group();
+                const height = 6 + Math.random() * 4;
+                
+                const pillarGeo = new THREE.BoxGeometry(1.5, height, 1.5);
+                const pillarMat = new THREE.MeshStandardMaterial({ 
+                    color: 0x4a3a5a, 
+                    roughness: 0.7,
+                    metalness: 0.2
+                });
+                const pillar = new THREE.Mesh(pillarGeo, pillarMat);
+                pillar.position.y = height / 2;
+                pillar.castShadow = true;
+                pillar.receiveShadow = true;
+                pillarGroup.add(pillar);
+
+                const capGeo = new THREE.BoxGeometry(2, 0.5, 2);
+                const cap = new THREE.Mesh(capGeo, pillarMat);
+                cap.position.y = height + 0.25;
+                cap.castShadow = true;
+                pillarGroup.add(cap);
+
+                pillarGroup.position.set(
+                    (Math.random() - 0.5) * 80,
+                    0,
+                    (Math.random() - 0.5) * 80
+                );
+                scene.add(pillarGroup);
+            }
+
+            for (let i = 0; i < 15; i++) {
+                const bushGeo = new THREE.SphereGeometry(0.8 + Math.random() * 0.5, 8, 6);
+                const bushMat = new THREE.MeshStandardMaterial({ 
+                    color: 0x2a3a2a, 
+                    roughness: 0.9 
+                });
+                const bush = new THREE.Mesh(bushGeo, bushMat);
+                bush.position.set(
+                    (Math.random() - 0.5) * 100,
+                    0.5,
+                    (Math.random() - 0.5) * 100
+                );
+                bush.scale.y = 0.6;
+                bush.castShadow = true;
+                bush.receiveShadow = true;
+                scene.add(bush);
+            }
+        }
+
+        function loadCharacter() {
+            const loader = new GLTFLoader();
+            loader.load(
+                'characters/Meshy_AI_Crimson_Vanguard_Vamp_0424042311_texture.glb',
+                (gltf) => {
+                    character = gltf.scene;
+                    
+                    const box = new THREE.Box3().setFromObject(character);
+                    const size = new THREE.Vector3();
+                    box.getSize(size);
+                    modelHeight = size.y;
+                    const scale = 1.8 / size.y;
+                    character.scale.set(scale, scale, scale);
+
+                    const scaledBox = new THREE.Box3().setFromObject(character);
+                    const center = new THREE.Vector3();
+                    scaledBox.getCenter(center);
+                    character.position.y = -center.y;
+
+                    character.traverse((child) => {
+                        if (child.isMesh) {
+                            child.castShadow = true;
+                            child.receiveShadow = true;
+                            if (child.material) {
+                                child.material.flatShading = false;
+                                child.material.needsUpdate = true;
+                            }
+                        }
+                    });
+
+                    if (gltf.animations && gltf.animations.length > 0) {
+                        mixer = new THREE.AnimationMixer(character);
+                        
+                        const clipNames = ['Walk', 'Run', 'Idle', 'Jump', 'WalkBack'];
+                        const animMap = {};
+                        
+                        gltf.animations.forEach(clip => {
+                            const lowerName = clip.name.toLowerCase();
+                            if (lowerName.includes('walk') && !lowerName.includes('back')) {
+                                animMap.walk = clip;
+                            } else if (lowerName.includes('run')) {
+                                animMap.run = clip;
+                            } else if (lowerName.includes('idle')) {
+                                animMap.idle = clip;
+                            } else if (lowerName.includes('jump')) {
+                                animMap.jump = clip;
+                            } else if (lowerName.includes('back')) {
+                                animMap.walkBack = clip;
+                            }
+                            animMap.all = clip;
+                        });
+
+                        if (animMap.idle) {
+                            animations.idle = mixer.clipAction(animMap.idle);
+                            animations.idle.play();
+                        } else if (animMap.all) {
+                            animations.idle = mixer.clipAction(animMap.all);
+                            animations.idle.play();
+                        }
+                        
+                        if (animMap.walk) {
+                            animations.walk = mixer.clipAction(animMap.walk);
+                        }
+                        if (animMap.run) {
+                            animations.run = mixer.clipAction(animMap.run);
+                        }
+                        if (animMap.jump) {
+                            animations.jump = mixer.clipAction(animMap.jump);
+                        }
+                    }
+
+                    character.position.set(0, 0, 0);
+                    scene.add(character);
+                    
+                    document.getElementById('loading').style.display = 'none';
+                },
+                undefined,
+                (error) => {
+                    console.error('Error loading model:', error);
+                    document.getElementById('loading').innerHTML = '<div>Error loading model</div>';
+                    createFallbackCharacter();
+                }
+            );
+        }
+
+        function createFallbackCharacter() {
+            const group = new THREE.Group();
+            
+            const bodyGeo = new THREE.CapsuleGeometry(0.4, 1, 8, 16);
+            const bodyMat = new THREE.MeshStandardMaterial({ 
+                color: 0x660022, 
+                roughness: 0.5,
+                metalness: 0.3
+            });
+            const body = new THREE.Mesh(bodyGeo, bodyMat);
+            body.position.y = 1.2;
+            body.castShadow = true;
+            group.add(body);
+
+            const headGeo = new THREE.SphereGeometry(0.35, 16, 16);
+            const headMat = new THREE.MeshStandardMaterial({ 
+                color: 0xffccaa, 
+                roughness: 0.6
+            });
+            const head = new THREE.Mesh(headGeo, headMat);
+            head.position.y = 2.1;
+            head.castShadow = true;
+            group.add(head);
+
+            const capeGeo = new THREE.ConeGeometry(0.6, 1.5, 8, 1, true);
+            const capeMat = new THREE.MeshStandardMaterial({ 
+                color: 0x330011, 
+                roughness: 0.8,
+                side: THREE.DoubleSide
+            });
+            const cape = new THREE.Mesh(capeGeo, capeMat);
+            cape.position.y = 0.8;
+            cape.rotation.x = Math.PI;
+            cape.castShadow = true;
+            group.add(cape);
+
+            const eyeGeo = new THREE.SphereGeometry(0.05, 8, 8);
+            const eyeMat = new THREE.MeshBasicMaterial({ color: 0xff0000 });
+            const leftEye = new THREE.Mesh(eyeGeo, eyeMat);
+            leftEye.position.set(-0.12, 2.15, 0.28);
+            group.add(leftEye);
+            const rightEye = new THREE.Mesh(eyeGeo, eyeMat);
+            rightEye.position.set(0.12, 2.15, 0.28);
+            group.add(rightEye);
+
+            character = group;
+            character.position.set(0, 0, 0);
+            scene.add(character);
+            
+            document.getElementById('loading').style.display = 'none';
+        }
+
+        function setupControls() {
+            document.addEventListener('keydown', (e) => {
+                switch (e.code) {
+                    case 'KeyW': state.moveForward = true; break;
+                    case 'KeyS': state.moveBackward = true; break;
+                    case 'KeyA': state.moveLeft = true; break;
+                    case 'KeyD': state.moveRight = true; break;
+                    case 'ShiftLeft':
+                    case 'ShiftRight': state.isRunning = true; break;
+                    case 'Space':
+                        if (!state.isJumping) {
+                            state.velocity.y = JUMP_FORCE;
+                            state.isJumping = true;
+                            playAnimation('jump');
+                        }
+                        break;
+                    case 'KeyC': state.isCrouching = true; break;
+                }
+            });
+
+            document.addEventListener('keyup', (e) => {
+                switch (e.code) {
+                    case 'KeyW': state.moveForward = false; break;
+                    case 'KeyS': state.moveBackward = false; break;
+                    case 'KeyA': state.moveLeft = false; break;
+                    case 'KeyD': state.moveRight = false; break;
+                    case 'ShiftLeft':
+                    case 'ShiftRight': state.isRunning = false; break;
+                    case 'KeyC': state.isCrouching = false; break;
+                }
+            });
+        }
+
+        function playAnimation(name) {
+            if (!mixer || !animations[name]) return;
+            
+            if (currentAnimation === name) return;
+            
+            const prevAction = animations[currentAnimation];
+            const nextAction = animations[name];
+            
+            if (prevAction) {
+                prevAction.fadeOut(0.2);
+            }
+            
+            nextAction.reset();
+            nextAction.setLoop(THREE.LoopRepeat);
+            nextAction.crossFadeFrom(prevAction || animations.idle, 0.2, true);
+            nextAction.play();
+            
+            currentAnimation = name;
+        }
+
+        function updateCharacter(delta) {
+            if (!character) return;
+
+            const isMoving = state.moveForward || state.moveBackward || state.moveLeft || state.moveRight;
+            let speed = WALK_SPEED;
+            
+            if (state.isCrouching) speed = CROUCH_SPEED;
+            else if (state.isRunning) speed = RUN_SPEED;
+
+            let directionZ = 0;
+            let directionX = 0;
+            
+            if (state.moveForward) directionZ = -1;
+            if (state.moveBackward) directionZ = 1;
+            if (state.moveLeft) directionX = -1;
+            if (state.moveRight) directionX = 1;
+
+            if (isMoving) {
+                state.targetRotation = Math.atan2(directionX, directionZ);
+            }
+
+            let rotationDiff = state.targetRotation - state.characterYaw;
+            while (rotationDiff > Math.PI) rotationDiff -= Math.PI * 2;
+            while (rotationDiff < -Math.PI) rotationDiff += Math.PI * 2;
+            state.characterYaw += rotationDiff * 10 * delta;
+            
+            character.rotation.y = state.characterYaw;
+
+            if (isMoving) {
+                character.position.x -= Math.sin(state.characterYaw) * directionZ * speed * delta;
+                character.position.z -= Math.cos(state.characterYaw) * directionZ * speed * delta;
+                character.position.x -= Math.cos(state.characterYaw) * directionX * speed * delta;
+                character.position.z += Math.sin(state.characterYaw) * directionX * speed * delta;
+
+                if (mixer && animations.walk) {
+                    if (state.isRunning && !state.isCrouching) {
+                        if (currentAnimation !== 'run') playAnimation('run');
+                    } else if (currentAnimation !== 'walk') {
+                        playAnimation('walk');
+                    }
+                }
+
+                state.walkTime += delta * (state.isRunning ? 12 : 6);
+                character.position.y = GROUND_Y + Math.sin(state.walkTime) * 0.08;
+            } else {
+                if (mixer && animations.idle && currentAnimation !== 'idle') {
+                    playAnimation('idle');
+                }
+                character.position.y = GROUND_Y;
+            }
+
+            if (state.isCrouching) {
+                character.scale.y = 0.7;
+            } else {
+                character.scale.y = 1;
+            }
+
+            if (!state.isJumping) {
+                state.velocity.y -= GRAVITY * delta;
+            }
+            character.position.y += state.velocity.y * delta;
+
+            if (character.position.y <= GROUND_Y) {
+                character.position.y = GROUND_Y;
+                state.velocity.y = 0;
+                if (state.isJumping) {
+                    state.isJumping = false;
+                    if (isMoving) {
+                        playAnimation(state.isRunning ? 'run' : 'walk');
+                    } else {
+                        playAnimation('idle');
+                    }
+                }
+            }
+
+            let speedText = 'Idle';
+            if (isMoving) {
+                if (state.isCrouching) speedText = 'Crouching';
+                else if (state.isRunning) speedText = 'Running';
+                else speedText = 'Walking';
+            }
+            document.getElementById('speed-text').textContent = speedText;
+        }
+
+        function updateCamera(delta) {
+            if (!character) return;
+
+            const cameraDistance = 6;
+            const cameraHeight = 3;
+            const targetX = character.position.x - Math.sin(state.characterYaw) * cameraDistance;
+            const targetZ = character.position.z - Math.cos(state.characterYaw) * cameraDistance;
+            const targetY = character.position.y + cameraHeight;
+
+            camera.position.x += (targetX - camera.position.x) * 5 * delta;
+            camera.position.y += (targetY - camera.position.y) * 5 * delta;
+            camera.position.z += (targetZ - camera.position.z) * 5 * delta;
+
+            camera.lookAt(
+                character.position.x,
+                character.position.y + 2,
+                character.position.z
+            );
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            
+            const delta = Math.min(clock.getDelta(), 0.1);
+            
+            if (mixer) mixer.update(delta);
+            
+            updateCharacter(delta);
+            updateCamera(delta);
+            
+            renderer.render(scene, camera);
+        }
+
+        init();
+    </script>
+</body>
+</html>

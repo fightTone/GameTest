@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Vampirism</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { overflow: hidden; font-family: 'Segoe UI', sans-serif; background: #000; cursor: default; }
+        #loading {
+            position: absolute; top: 50%; left: 50%;
+            transform: translate(-50%, -50%);
+            color: #ff4466; font-size: 22px; z-index: 200; text-align: center;
+        }
+        #loading .spinner {
+            width: 48px; height: 48px;
+            border: 4px solid #333; border-top-color: #ff4466;
+            border-radius: 50%; animation: spin 1s linear infinite; margin: 16px auto;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        #info {
+            position: absolute; top: 20px; left: 20px;
+            color: #fff; background: rgba(0,0,0,0.72);
+            padding: 14px 18px; border-radius: 10px;
+            font-size: 13px; z-index: 100; border: 1px solid #8b0000;
+        }
+        #info h2 { color: #ff4466; font-size: 17px; margin-bottom: 8px; }
+        #info p  { margin: 4px 0; }
+        #info kbd {
+            background: #444; padding: 2px 7px;
+            border-radius: 4px; border: 1px solid #666; font-family: monospace;
+        }
+        #hud {
+            position: absolute; bottom: 20px; left: 20px;
+            color: #fff; background: rgba(0,0,0,0.72);
+            padding: 10px 18px; border-radius: 10px;
+            font-size: 14px; z-index: 100; border: 1px solid #8b0000;
+        }
+        #hud .label { color: #aaa; font-size: 10px; text-transform: uppercase; letter-spacing: 1px; }
+        #hud .value { color: #ff4466; font-size: 20px; font-weight: bold; }
+        #compass { position: absolute; top: 20px; right: 20px; z-index: 100; }
+    </style>
+</head>
+<body>
+<div id="loading"><div>Loading Vampire...</div><div class="spinner"></div></div>
+<div id="info">
+    <h2>VAMPIRISM</h2>
+    <p><kbd>Right Click</kbd> Move</p>
+</div>
+<div id="hud">
+    <div class="label">State</div>
+    <div class="value" id="speed-text">Idle</div>
+</div>
+<canvas id="compass" width="80" height="80"></canvas>
+<script type="importmap">
+{
+    "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+    }
+}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.8;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x1a0d2e);
+scene.fog = new THREE.FogExp2(0x1a0d2e, 0.011);
+
+const CAM_OFFSET = new THREE.Vector3(0, 16, 16);
+const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 1000);
+camera.position.copy(CAM_OFFSET);
+camera.lookAt(0, 0, 0);
+
+const clock = new THREE.Clock();
+
+// character refs
+let pivot = null;
+let mixer = null;
+let anims = {};
+let curAnim = 'idle';
+
+const WALK_SPEED  = 6;
+const ARRIVE_DIST = 0.18;
+const dest = new THREE.Vector3();
+let moving = false;
+let charYaw = 0;
+let targetYaw = 0;
+
+// click indicator ring
+const indMat = new THREE.MeshBasicMaterial({ color:0x00ffcc, transparent:true, opacity:0, side:THREE.DoubleSide, depthWrite:false });
+const indicator = new THREE.Mesh(new THREE.RingGeometry(0.2, 0.42, 32), indMat);
+indicator.rotation.x = -Math.PI / 2;
+indicator.position.y = 0.02;
+scene.add(indicator);
+let indAge = 0;
+
+// lighting
+scene.add(new THREE.AmbientLight(0xffffff, 1.4));
+const moon = new THREE.DirectionalLight(0xc8d8ff, 3.5);
+moon.position.set(20, 40, 15);
+moon.castShadow = true;
+moon.shadow.mapSize.set(2048, 2048);
+moon.shadow.camera.near = 0.5; moon.shadow.camera.far = 200;
+moon.shadow.camera.left = moon.shadow.camera.bottom = -60;
+moon.shadow.camera.right = moon.shadow.camera.top = 60;
+moon.shadow.bias = -0.0002;
+scene.add(moon);
+const fill = new THREE.DirectionalLight(0xffaa66, 1.4);
+fill.position.set(-20, 10, -10);
+scene.add(fill);
+scene.add(new THREE.HemisphereLight(0x9966ff, 0xff2244, 0.9));
+const rL = new THREE.PointLight(0xff2244, 5, 22); rL.position.set(-10,4,-8); scene.add(rL);
+const pL = new THREE.PointLight(0xaa44ff, 4, 20); pL.position.set(12,5,12);  scene.add(pL);
+
+// ground
+const gnd = new THREE.Mesh(
+    new THREE.PlaneGeometry(300, 300),
+    new THREE.MeshStandardMaterial({ color:0x3d2255, roughness:0.8, metalness:0.05 })
+);
+gnd.rotation.x = -Math.PI / 2;
+gnd.receiveShadow = true;
+scene.add(gnd);
+const grid = new THREE.GridHelper(300, 60, 0xaa66ff, 0x6633aa);
+grid.position.y = 0.01;
+scene.add(grid);
+
+// direction markers
+[{x:0,z:-25,c:0xff4466},{x:0,z:25,c:0x44aaff},{x:25,z:0,c:0x44ff88},{x:-25,z:0,c:0xffaa22}]
+.forEach(({x,z,c}) => {
+    const m = new THREE.MeshStandardMaterial({color:c,emissive:c,emissiveIntensity:0.8});
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.12,0.12,3,8), m);
+    pole.position.set(x,1.5,z); scene.add(pole);
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(0.35,12,12), m);
+    ball.position.set(x,3.4,z); scene.add(ball);
+});
+
+// environment
+function rnd(r){ return (Math.random()-0.5)*r; }
+for(let i=0;i<30;i++){
+    const m=new THREE.Mesh(new THREE.DodecahedronGeometry(Math.random()*1.2+0.3),new THREE.MeshStandardMaterial({color:0x5a4070,roughness:0.9}));
+    m.position.set(rnd(140),0,rnd(140)); m.rotation.set(Math.random()*2,Math.random()*6,Math.random()*2);
+    m.scale.y=0.5+Math.random()*0.5; m.castShadow=m.receiveShadow=true; scene.add(m);
+}
+for(let i=0;i<22;i++){
+    const h=Math.random()*4+3, g=new THREE.Group();
+    const tr=new THREE.Mesh(new THREE.CylinderGeometry(0.15,0.25,h,8),new THREE.MeshStandardMaterial({color:0x3a1a1a}));
+    tr.position.y=h/2; tr.castShadow=true; g.add(tr);
+    const lv=new THREE.Mesh(new THREE.ConeGeometry(1.8,3.5,8),new THREE.MeshStandardMaterial({color:0x224422,emissive:0x112211,emissiveIntensity:0.4}));
+    lv.position.y=h+1.5; lv.castShadow=true; g.add(lv);
+    g.position.set(rnd(120),0,rnd(120)); scene.add(g);
+}
+for(let i=0;i<8;i++){
+    const h=5+Math.random()*4, mat=new THREE.MeshStandardMaterial({color:0x7755bb,roughness:0.6,metalness:0.3}), g=new THREE.Group();
+    const col=new THREE.Mesh(new THREE.BoxGeometry(1.5,h,1.5),mat); col.position.y=h/2; col.castShadow=col.receiveShadow=true; g.add(col);
+    const cap=new THREE.Mesh(new THREE.BoxGeometry(2.2,0.5,2.2),mat); cap.position.y=h+0.25; g.add(cap);
+    g.position.set(rnd(80),0,rnd(80)); scene.add(g);
+}
+
+// load GLB
+function loadCharacter(){
+    const loader = new GLTFLoader();
+    loader.load('characters/Meshy_AI_Crimson_Vanguard_Vamp_0424042311_texture.glb',
+    (gltf) => {
+        const mesh = gltf.scene;
+
+        // scale to 1.8 units tall
+        const b1 = new THREE.Box3().setFromObject(mesh);
+        const sz = new THREE.Vector3();
+        b1.getSize(sz);
+        mesh.scale.setScalar(1.8 / sz.y);
+
+        // GROUND FIX: after scaling, push mesh up so bbox bottom = 0
+        const b2 = new THREE.Box3().setFromObject(mesh);
+        mesh.position.y = -b2.min.y;
+
+        mesh.traverse(c => {
+            if(!c.isMesh) return;
+            c.castShadow = c.receiveShadow = true;
+            if(c.material){ c.material.flatShading=false; c.material.needsUpdate=true; }
+        });
+
+        // pivot at ground level, mesh floats up inside it
+        pivot = new THREE.Group();
+        pivot.add(mesh);
+        scene.add(pivot);
+
+        if(gltf.animations?.length){
+            mixer = new THREE.AnimationMixer(mesh);
+            const map = {};
+            gltf.animations.forEach(clip => {
+                const n = clip.name.toLowerCase();
+                if(n.includes('idle'))                       map.idle=clip;
+                else if(n.includes('run'))                   map.run=clip;
+                else if(n.includes('walk')&&n.includes('back')) map.walkBack=clip;
+                else if(n.includes('walk'))                  map.walk=clip;
+                if(!map._f) map._f=clip;
+            });
+            ['idle','walk','run'].forEach(k => {
+                const c = map[k]||map._f;
+                if(c) anims[k]=mixer.clipAction(c);
+            });
+            if(anims.idle){ anims.idle.play(); curAnim='idle'; }
+        }
+
+        document.getElementById('loading').style.display='none';
+    },
+    undefined,
+    (err) => {
+        console.error(err);
+        makeFallback();
+        document.getElementById('loading').style.display='none';
+    });
+}
+
+function makeFallback(){
+    pivot = new THREE.Group();
+    const body=new THREE.Mesh(new THREE.CapsuleGeometry(0.4,1,8,16),new THREE.MeshStandardMaterial({color:0x880022}));
+    body.position.y=1.2; body.castShadow=true; pivot.add(body);
+    const head=new THREE.Mesh(new THREE.SphereGeometry(0.35,16,16),new THREE.MeshStandardMaterial({color:0xffccaa}));
+    head.position.y=2.1; head.castShadow=true; pivot.add(head);
+    const em=new THREE.MeshBasicMaterial({color:0xff0000});
+    [-0.12,0.12].forEach(ex=>{ const e=new THREE.Mesh(new THREE.SphereGeometry(0.06,8,8),em); e.position.set(ex,2.15,0.28); pivot.add(e); });
+    scene.add(pivot);
+}
+
+// right-click to move
+const ray = new THREE.Raycaster();
+const groundPlane = new THREE.Plane(new THREE.Vector3(0,1,0), 0);
+const hit = new THREE.Vector3();
+const mouse = new THREE.Vector2();
+
+window.addEventListener('contextmenu', e => {
+    e.preventDefault();
+    mouse.x =  (e.clientX/window.innerWidth)*2-1;
+    mouse.y = -(e.clientY/window.innerHeight)*2+1;
+    ray.setFromCamera(mouse, camera);
+    if(ray.ray.intersectPlane(groundPlane, hit)){
+        dest.set(hit.x, 0, hit.z);
+        moving = true;
+        playAnim('walk');
+        indicator.position.set(hit.x, 0.02, hit.z);
+        indMat.opacity = 0.9;
+        indicator.scale.setScalar(1);
+        indAge = 0;
+    }
+});
+
+function playAnim(name){
+    if(!mixer||!anims[name]||curAnim===name) return;
+    const prev=anims[curAnim], next=anims[name];
+    if(prev) prev.fadeOut(0.2);
+    next.reset().setLoop(THREE.LoopRepeat,Infinity).fadeIn(0.2).play();
+    curAnim=name;
+}
+
+function updateCharacter(dt){
+    if(!pivot) return;
+    if(moving){
+        const dx=dest.x-pivot.position.x, dz=dest.z-pivot.position.z;
+        const dist=Math.sqrt(dx*dx+dz*dz);
+        if(dist<ARRIVE_DIST){
+            pivot.position.set(dest.x,0,dest.z);
+            moving=false;
+            playAnim('idle');
+        } else {
+            targetYaw=Math.atan2(dx,dz);
+            let diff=targetYaw-charYaw;
+            while(diff>Math.PI) diff-=Math.PI*2;
+            while(diff<-Math.PI) diff+=Math.PI*2;
+            charYaw+=diff*12*dt;
+            pivot.rotation.y=charYaw;
+            const step=Math.min(WALK_SPEED*dt,dist);
+            pivot.position.x+=(dx/dist)*step;
+            pivot.position.z+=(dz/dist)*step;
+            pivot.position.y=0;
+        }
+    }
+    document.getElementById('speed-text').textContent=moving?'Walking':'Idle';
+}
+
+function updateCamera(dt){
+    if(!pivot) return;
+    const tx=pivot.position.x+CAM_OFFSET.x;
+    const ty=CAM_OFFSET.y;
+    const tz=pivot.position.z+CAM_OFFSET.z;
+    camera.position.lerp(new THREE.Vector3(tx,ty,tz), 1-Math.pow(0.001,dt));
+    camera.lookAt(pivot.position.x, 0, pivot.position.z);
+}
+
+function updateIndicator(dt){
+    if(indMat.opacity<=0) return;
+    indAge+=dt;
+    indMat.opacity=Math.max(0, 0.9-indAge/0.7);
+    indicator.scale.setScalar(1+indAge*2);
+}
+
+// compass
+const cctx = document.getElementById('compass').getContext('2d');
+function drawCompass(){
+    cctx.clearRect(0,0,80,80);
+    cctx.beginPath(); cctx.arc(40,40,36,0,Math.PI*2);
+    cctx.fillStyle='rgba(0,0,0,0.72)'; cctx.fill();
+    cctx.strokeStyle='#8b0000'; cctx.lineWidth=2; cctx.stroke();
+    cctx.save(); cctx.translate(40,40); cctx.rotate(-charYaw);
+    [{l:'N',a:0,c:'#ff4466'},{l:'E',a:Math.PI/2,c:'#44ff88'},{l:'S',a:Math.PI,c:'#44aaff'},{l:'W',a:-Math.PI/2,c:'#ffaa22'}]
+    .forEach(({l,a,c})=>{
+        cctx.save(); cctx.rotate(a); cctx.fillStyle=c;
+        cctx.font='bold 11px sans-serif'; cctx.textAlign='center'; cctx.textBaseline='middle';
+        cctx.fillText(l,0,-26); cctx.restore();
+    });
+    cctx.beginPath(); cctx.moveTo(0,-18); cctx.lineTo(5,5); cctx.lineTo(-5,5);
+    cctx.closePath(); cctx.fillStyle='#ff4466'; cctx.fill();
+    cctx.restore();
+}
+
+window.addEventListener('resize',()=>{
+    camera.aspect=window.innerWidth/window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth,window.innerHeight);
+});
+
+function animate(){
+    requestAnimationFrame(animate);
+    const dt=Math.min(clock.getDelta(),0.1);
+    if(mixer) mixer.update(dt);
+    updateCharacter(dt);
+    updateCamera(dt);
+    updateIndicator(dt);
+    drawCompass();
+    renderer.render(scene,camera);
+}
+
+loadCharacter();
+animate();
+</script>
+</body>
+</html>

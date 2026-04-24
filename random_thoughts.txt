@@ -1,0 +1,22 @@
+
+
+
+allow people to generate glb with meshy and upload it here and create a virtual bersion of themselves here and select room office 
+room office could be their company or team.
+each character has their own house. 
+characters can deliver letter or messages to the co-workers house (ticket task to work on)
+once the ticket is done, the worker can go to "rocket construction site" 
+in rocket construction site we can see the percentage how long will rocket take to be done and ready for launch. 
+we can also see there the previous finished tasks contributed bu the co-workers
+when a character visit someones house we can see his/her tickets and what he is currently doing
+we can add tickets for him or he can also add ticket for himself
+same goes to you and other characters and coworkers. we can comment on their ticket and they can comment on our ticket too
+if a user want to delete a ticket the character will place it on a bonfire outside his house where other can see its ashes and what are those deleted tickets being burnt
+
+
+
+
+
+another marketing strat is IF 
+- we make it a glb-files  fashion show and making their glb marketable they can put market value how much they would sell for the copy
+ahahahahaha with this in every sold glb we can have our cut-pecentage as a developer of this platform fashion show  
