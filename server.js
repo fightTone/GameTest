@@ -22,6 +22,9 @@ const httpServer = http.createServer((req, res) => {
 
 const wss = new WebSocketServer({ server: httpServer });
 
+// Fixed world seed — same for all players every server run
+const WORLD_SEED = Math.floor(Math.random() * 1000000);
+
 // id -> { ws, state, glb: Buffer|null }
 const players = new Map();
 let nextId = 1;
@@ -30,8 +33,8 @@ wss.on('connection', (ws) => {
     const id = String(nextId++);
     players.set(id, { ws, state: { id, x: 0, z: 0, yaw: 0, anim: 'idle' }, glb: null });
 
-    // Tell the new player their ID + everyone else's state
-    ws.send(JSON.stringify({ type: 'init', id, players: [...players.values()].map(p => p.state) }));
+    // Tell the new player their ID + world seed + everyone else's state
+    ws.send(JSON.stringify({ type: 'init', id, seed: WORLD_SEED, players: [...players.values()].map(p => p.state) }));
 
     // Tell everyone else this player joined
     broadcast({ type: 'join', state: players.get(id).state }, id);

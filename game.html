@@ -86,6 +86,45 @@
         }
         #coords .me  { color: #ff8899; }
         #coords .other { color: #88ccff; }
+
+        /* ── Animation Setup Modal ── */
+        #anim-setup {
+            position: fixed; inset: 0; z-index: 600;
+            background: linear-gradient(135deg, #0d0818 0%, #1a0d2e 60%, #2a0a1a 100%);
+            display: none; flex-direction: column; align-items: center; justify-content: center; gap: 24px;
+            padding: 40px 20px;
+        }
+        #anim-setup h2 { color: #ff4466; font-size: 28px; letter-spacing: 4px; text-transform: uppercase; }
+        #anim-setup p  { color: #aaa; font-size: 13px; text-align: center; max-width: 500px; }
+        .setup-section { width: 100%; max-width: 560px; }
+        .setup-section label { color: #ff8899; font-size: 12px; text-transform: uppercase; letter-spacing: 1px; display: block; margin-bottom: 8px; }
+        .setup-section select {
+            width: 100%; background: #1a0d2e; color: #fff; border: 1px solid #554466;
+            padding: 10px 14px; border-radius: 8px; font-size: 14px; outline: none;
+            appearance: none; cursor: pointer;
+        }
+        .setup-section select:focus { border-color: #ff4466; }
+        .keybind-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+        .keybind-row {
+            display: flex; align-items: center; gap: 10px;
+            background: rgba(255,255,255,0.04); border: 1px solid #33224488;
+            border-radius: 8px; padding: 8px 12px;
+        }
+        .keybind-row .anim-name { color: #ccc; font-size: 13px; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .keybind-row .key-btn {
+            background: #2a1a3e; border: 1px solid #554466; color: #ff8899;
+            padding: 4px 10px; border-radius: 6px; font-size: 12px; cursor: pointer;
+            min-width: 48px; text-align: center; transition: border-color .2s;
+        }
+        .keybind-row .key-btn.listening { border-color: #ff4466; color: #fff; background: #3a0a1a; }
+        #setup-enter-btn {
+            padding: 14px 48px; background: #ff4466; color: #fff; border: none;
+            border-radius: 30px; font-size: 16px; font-weight: bold; cursor: pointer;
+            letter-spacing: 2px; text-transform: uppercase; transition: background .2s, box-shadow .2s;
+            box-shadow: 0 0 20px #ff446666; margin-top: 8px;
+        }
+        #setup-enter-btn:hover { background: #ff6688; }
+        #setup-enter-btn:disabled { background: #553344; color: #888; cursor: not-allowed; box-shadow: none; }
     </style>
 </head>
 <body>
@@ -105,18 +144,41 @@
 <canvas id="compass" width="80" height="80"></canvas>
 <div id="meet-toast"></div>
 <div id="coords"></div>
-<input type="file" id="glb-upload" accept=".glb,.gltf" style="display:none">
+
+<!-- Animation Setup Modal -->
+<div id="anim-setup">
+    <h2>Setup Your Character</h2>
+    <p>Your ZIP contains multiple animations. Choose your default poses and bind the rest to keys.</p>
+    <div class="setup-section">
+        <label>Default Idle (standing pose)</label>
+        <select id="sel-idle"></select>
+    </div>
+    <div class="setup-section">
+        <label>Default Walk (right-click to move)</label>
+        <select id="sel-walk"></select>
+    </div>
+    <div class="setup-section" id="keybind-section" style="display:none">
+        <label>Bind remaining animations to keys</label>
+        <div class="keybind-grid" id="keybind-grid"></div>
+    </div>
+    <button id="setup-enter-btn">ENTER THE NIGHT</button>
+</div>
+
+<input type="file" id="glb-upload" accept=".glb,.gltf,.zip" style="display:none">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script type="importmap">
 {
     "imports": {
         "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
-        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/",
+        "./setup": "./js/setup.js"
     }
 }
 </script>
 <script type="module">
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { showAnimationSetup } from './setup';
 
 // ── Roster: add more characters here ─────────────────────────────────────────
 const ROSTER = [
@@ -145,6 +207,7 @@ const loader = new GLTFLoader();
 const previewMeshes = [];
 let selectedPath = null;
 let selectedCard = null;
+let selectedAnimConfig = null; // { idle, walk, keybinds }
 let previewAngle = 0;
 
 function selectCard(card, path) {
@@ -182,12 +245,34 @@ function makeCharCard(entry) {
 function makeUploadCard() {
     const card = document.createElement('div');
     card.className = 'upload-card';
-    card.innerHTML = `<div class="icon">📁</div><div class="name">Upload GLB</div><div style="font-size:11px;color:#666">Your own character</div>`;
+    card.innerHTML = `<div class="icon">📁</div><div class="name">Upload ZIP</div><div style="font-size:11px;color:#666">Character + animations</div>`;
     document.getElementById('char-grid').appendChild(card);
     card.addEventListener('click', () => document.getElementById('glb-upload').click());
 
-    document.getElementById('glb-upload').addEventListener('change', (e) => {
+    document.getElementById('glb-upload').addEventListener('change', async (e) => {
         const file = e.target.files[0]; if (!file) return;
+
+        if (file.name.endsWith('.zip')) {
+            // Show animation setup modal
+            document.getElementById('char-select').style.display = 'none';
+            try {
+                await showAnimationSetup(file, ({ glbUrl, idle, walk, keybinds }) => {
+                    selectedPath = glbUrl;
+                    selectedAnimConfig = { idle, walk, keybinds };
+                    // Show game UI and start
+                    ['loading','info','hud','compass','coords'].forEach(id =>
+                        document.getElementById(id).style.display = 'block');
+                    startGame(selectedPath, selectedAnimConfig);
+                });
+            } catch(err) {
+                console.error('ZIP setup failed:', err);
+                document.getElementById('char-select').style.display = 'flex';
+                alert('Could not read ZIP: ' + err.message);
+            }
+            return;
+        }
+
+        // Plain GLB — old flow, make a card
         const url = URL.createObjectURL(file);
         card.className = 'char-card'; card.innerHTML = '';
         const cvs = document.createElement('canvas'); cvs.width = 136; cvs.height = 160;
@@ -229,12 +314,12 @@ setTimeout(() => { const f = document.querySelector('.char-card'); if(f) f.click
 // ── Enter game ────────────────────────────────────────────────────────────────
 document.getElementById('enter-btn').addEventListener('click', () => {
     document.getElementById('char-select').style.display = 'none';
-    ['loading','info','hud','compass','coords'].forEach(id => document.getElementById(id).style.display = id === 'loading' ? 'block' : 'block');
-    startGame(selectedPath);
+    ['loading','info','hud','compass','coords'].forEach(id => document.getElementById(id).style.display = 'block');
+    startGame(selectedPath, selectedAnimConfig);
 });
 
 // ── GAME ──────────────────────────────────────────────────────────────────────
-function startGame(charPath) {
+function startGame(charPath, animConfig) {
     const renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -293,15 +378,21 @@ function startGame(charPath) {
         const ball=new THREE.Mesh(new THREE.SphereGeometry(0.35,12,12),m); ball.position.set(x,3.4,z); scene.add(ball);
     });
 
-    // Environment
-    function rnd(r){return(Math.random()-0.5)*r;}
+    // Seeded RNG — server provides seed so all players get identical world
+    let worldSeed = 42; // fallback until server sends real seed
+    function seededRng() {
+        worldSeed = (worldSeed * 1664525 + 1013904223) & 0xffffffff;
+        return (worldSeed >>> 0) / 0xffffffff;
+    }
+    function rnd(r){ return (seededRng()-0.5)*r; }
+    function srnd(){ return seededRng(); } // 0..1
     for(let i=0;i<30;i++){
-        const m=new THREE.Mesh(new THREE.DodecahedronGeometry(Math.random()*1.2+0.3),new THREE.MeshStandardMaterial({color:0x5a4070,roughness:0.9}));
-        m.position.set(rnd(140),0,rnd(140)); m.rotation.set(Math.random()*2,Math.random()*6,Math.random()*2);
-        m.scale.y=0.5+Math.random()*0.5; m.castShadow=m.receiveShadow=true; scene.add(m);
+        const m=new THREE.Mesh(new THREE.DodecahedronGeometry(seededRng()*1.2+0.3),new THREE.MeshStandardMaterial({color:0x5a4070,roughness:0.9}));
+        m.position.set(rnd(140),0,rnd(140)); m.rotation.set(seededRng()*2,seededRng()*6,seededRng()*2);
+        m.scale.y=0.5+seededRng()*0.5; m.castShadow=m.receiveShadow=true; scene.add(m);
     }
     for(let i=0;i<22;i++){
-        const h=Math.random()*4+3,g=new THREE.Group();
+        const h=seededRng()*4+3,g=new THREE.Group();
         const tr=new THREE.Mesh(new THREE.CylinderGeometry(0.15,0.25,h,8),new THREE.MeshStandardMaterial({color:0x3a1a1a}));
         tr.position.y=h/2; tr.castShadow=true; g.add(tr);
         const lv=new THREE.Mesh(new THREE.ConeGeometry(1.8,3.5,8),new THREE.MeshStandardMaterial({color:0x224422,emissive:0x112211,emissiveIntensity:0.4}));
@@ -309,7 +400,7 @@ function startGame(charPath) {
         g.position.set(rnd(120),0,rnd(120)); scene.add(g);
     }
     for(let i=0;i<8;i++){
-        const h=5+Math.random()*4,mat=new THREE.MeshStandardMaterial({color:0x7755bb,roughness:0.6,metalness:0.3}),g=new THREE.Group();
+        const h=5+seededRng()*4,mat=new THREE.MeshStandardMaterial({color:0x7755bb,roughness:0.6,metalness:0.3}),g=new THREE.Group();
         const col=new THREE.Mesh(new THREE.BoxGeometry(1.5,h,1.5),mat); col.position.y=h/2; col.castShadow=col.receiveShadow=true; g.add(col);
         const cap=new THREE.Mesh(new THREE.BoxGeometry(2.2,0.5,2.2),mat); cap.position.y=h+0.25; g.add(cap);
         g.position.set(rnd(80),0,rnd(80)); scene.add(g);
@@ -358,7 +449,22 @@ function startGame(charPath) {
                     else if(n.includes('walk')&&!map.walk) map.walk=clip;
                     if(!map._f) map._f=clip;
                 });
+                // Override with player's explicit choices from setup modal
+                if (animConfig) {
+                    gltf.animations.forEach(clip => {
+                        if (clip.name === animConfig.idle) map.idle = clip;
+                        if (clip.name === animConfig.walk) map.walk = clip;
+                    });
+                }
                 ['idle','walk','run'].forEach(k=>{const c=map[k]||map._f; if(c) anims[k]=mixer.clipAction(c);});
+                // Store keybind-mapped animations
+                if (animConfig?.keybinds) {
+                    gltf.animations.forEach(clip => {
+                        Object.entries(animConfig.keybinds).forEach(([anim, key]) => {
+                            if (clip.name === anim) anims['key_'+key.toLowerCase()] = mixer.clipAction(clip);
+                        });
+                    });
+                }
                 if(anims.walk){anims.walk.play();curAnim='walk';}
                 else if(anims.idle){anims.idle.play();curAnim='idle';}
             }
@@ -668,13 +774,9 @@ function startGame(charPath) {
 
             if (msg.type === 'init') {
                 myId = msg.id;
-                // Other players already in — we'll get their GLBs via glb_header + binary
-                msg.players.forEach(s => {
-                    if (s.id !== myId) {
-                        // Placeholder until their GLB arrives
-                        addRemoteFallback(s.id);
-                    }
-                });
+                // Apply server seed so world matches all other players
+                if (msg.seed !== undefined) worldSeed = msg.seed;
+                msg.players.forEach(s => { if (s.id !== myId) addRemoteFallback(s.id); });
 
             } else if (msg.type === 'join') {
                 showToast(`🧛 Player ${msg.state.id} entered the night`);
@@ -802,6 +904,12 @@ function startGame(charPath) {
     window.addEventListener('wheel', e=>{
         camDist=Math.max(6,Math.min(50,camDist+e.deltaY*0.025));
     },{passive:true});
+
+    // Keybind-mapped animations from setup
+    window.addEventListener('keydown', e => {
+        const key = 'key_' + e.key.toLowerCase();
+        if (anims[key]) playAnim(key);
+    });
 
     function playAnim(name){
         if(!mixer||!anims[name]||curAnim===name) return;
