@@ -320,19 +320,32 @@ function startGame(charPath) {
         const gl = new GLTFLoader();
         gl.load(path, (gltf) => {
             const mesh = gltf.scene;
+
             // Scale to 1.8 units tall
-            const b1=new THREE.Box3().setFromObject(mesh); const sz=new THREE.Vector3(); b1.getSize(sz);
+            const b1=new THREE.Box3().setFromObject(mesh);
+            const sz=new THREE.Vector3(); b1.getSize(sz);
             mesh.scale.setScalar(1.8/sz.y);
-            // KEY FIX: shift mesh up inside pivot so feet sit at y=0
+
+            // Compute foot offset after scaling
             const b2=new THREE.Box3().setFromObject(mesh);
-            mesh.position.y = -b2.min.y;
-            mesh.userData.footOffset = -b2.min.y;  // remember this so anim doesn't bury it
+            const footOffset = -b2.min.y;
+            mesh.userData.footOffset = footOffset;
+
+            // Put mesh in an offset group so skeletal anim can't bury it
+            const offsetGroup = new THREE.Group();
+            offsetGroup.position.y = footOffset;
+            offsetGroup.add(mesh);
+
             mesh.traverse(c=>{
                 if(!c.isMesh) return;
                 c.castShadow=c.receiveShadow=true;
                 if(c.material){c.material.flatShading=false;c.material.needsUpdate=true;}
             });
-            pivot=new THREE.Group(); pivot.add(mesh); scene.add(pivot);
+
+            pivot=new THREE.Group();
+            pivot.add(offsetGroup);
+            scene.add(pivot);
+
             if(gltf.animations?.length){
                 mixer=new THREE.AnimationMixer(mesh);
                 const map={};
@@ -340,13 +353,14 @@ function startGame(charPath) {
                     const n=clip.name.toLowerCase();
                     if(n.includes('idle')) map.idle=clip;
                     else if(n.includes('run')) map.run=clip;
-                    else if(n.includes('casual')) map.walk=clip;  // prefer casual walk
+                    else if(n.includes('casual')) map.walk=clip;
                     else if(n.includes('walk')&&n.includes('back')) map.walkBack=clip;
                     else if(n.includes('walk')&&!map.walk) map.walk=clip;
                     if(!map._f) map._f=clip;
                 });
                 ['idle','walk','run'].forEach(k=>{const c=map[k]||map._f; if(c) anims[k]=mixer.clipAction(c);});
-                if(anims.idle){anims.idle.play();curAnim='idle';}
+                if(anims.walk){anims.walk.play();curAnim='walk';}
+                else if(anims.idle){anims.idle.play();curAnim='idle';}
             }
             document.getElementById('loading').style.display='none';
         }, undefined, ()=>{ makeFallback(); document.getElementById('loading').style.display='none'; });
@@ -428,10 +442,9 @@ function startGame(charPath) {
             const sz  = new THREE.Vector3(); b1.getSize(sz);
             mesh.scale.setScalar(1.8 / sz.y);
             const b2 = new THREE.Box3().setFromObject(mesh);
-            mesh.position.y = -b2.min.y;
-            mesh.userData.footOffset = -b2.min.y;
+            const footOffset = -b2.min.y;
+            mesh.userData.footOffset = footOffset;
 
-            // Tint NPC blue so it's visually distinct
             mesh.traverse(c => {
                 if (!c.isMesh) return;
                 c.castShadow = c.receiveShadow = true;
@@ -445,9 +458,13 @@ function startGame(charPath) {
                 }
             });
 
+            const offsetGroup = new THREE.Group();
+            offsetGroup.position.y = footOffset;
+            offsetGroup.add(mesh);
+
             npcPivot = new THREE.Group();
-            npcPivot.add(mesh);
-            npcPivot.position.set(10, 0, 10);  // start away from player
+            npcPivot.add(offsetGroup);
+            npcPivot.position.set(10, 0, 10);
             npcPivot.add(makeNameTag('Shadow'));
             scene.add(npcPivot);
 
@@ -456,16 +473,18 @@ function startGame(charPath) {
                 const map = {};
                 gltf.animations.forEach(clip => {
                     const n = clip.name.toLowerCase();
-                    if (n.includes('idle'))                        map.idle = clip;
-                    else if (n.includes('run'))                    map.run  = clip;
+                    if (n.includes('idle'))                          map.idle = clip;
+                    else if (n.includes('run'))                      map.run  = clip;
+                    else if (n.includes('casual'))                   map.walk = clip;
                     else if (n.includes('walk')&&n.includes('back')) map.walkBack = clip;
-                    else if (n.includes('walk'))                   map.walk = clip;
+                    else if (n.includes('walk')&&!map.walk)          map.walk = clip;
                     if (!map._f) map._f = clip;
                 });
                 ['idle','walk','run'].forEach(k => {
                     const c = map[k] || map._f; if (c) npcAnims[k] = npcMixer.clipAction(c);
                 });
-                if (npcAnims.idle) { npcAnims.idle.play(); npcCurAnim = 'idle'; }
+                if (npcAnims.walk) { npcAnims.walk.play(); npcCurAnim = 'walk'; }
+                else if (npcAnims.idle) { npcAnims.idle.play(); npcCurAnim = 'idle'; }
             }
 
             pickNpcWaypoint();
@@ -507,15 +526,20 @@ function startGame(charPath) {
             const sz  = new THREE.Vector3(); b1.getSize(sz);
             mesh.scale.setScalar(1.8 / sz.y);
             const b2 = new THREE.Box3().setFromObject(mesh);
-            mesh.position.y = -b2.min.y;
-            mesh.userData.footOffset = -b2.min.y;
+            const footOffset = -b2.min.y;
+            mesh.userData.footOffset = footOffset;
             mesh.traverse(c => {
                 if (!c.isMesh) return;
                 c.castShadow = c.receiveShadow = true;
                 if (c.material) { c.material.flatShading = false; c.material.needsUpdate = true; }
             });
+
+            const offsetGroup = new THREE.Group();
+            offsetGroup.position.y = footOffset;
+            offsetGroup.add(mesh);
+
             const p = new THREE.Group();
-            p.add(mesh);
+            p.add(offsetGroup);
             let rm = null, ra = {}, rc = 'idle';
             if (gltf.animations?.length) {
                 rm = new THREE.AnimationMixer(mesh);
@@ -803,8 +827,8 @@ function startGame(charPath) {
         const s  = Math.sin(walkTime);
         const s2 = Math.sin(walkTime * 2); // double freq for bounce
 
-        // Body bob — up/down on each step
-        mesh.position.y = (mesh.userData.footOffset || 0) + Math.abs(s2) * 0.06 * b;
+        // Body bob — up/down on each step (offsetGroup handles ground, we just add bob on top)
+        mesh.position.y = Math.abs(s2) * 0.06 * b;
 
         // Forward lean when walking
         mesh.rotation.x = -0.08 * b;
@@ -824,7 +848,7 @@ function startGame(charPath) {
         const b  = state.blend;
         const t  = state.t || 0;
         const s2 = Math.sin(t * 2);
-        mesh.position.y = (mesh.userData.footOffset || 0) + Math.abs(s2) * 0.06 * b;
+        mesh.position.y = Math.abs(s2) * 0.06 * b;
         mesh.rotation.x = -0.08 * b;
         mesh.rotation.z = Math.sin(t * 0.5) * 0.04 * b;
         mesh.rotation.y = Math.sin(t * 0.5) * 0.06 * b;
