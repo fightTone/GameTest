@@ -258,6 +258,8 @@ function startGame(charPath) {
     const WALK_SPEED = 6, ARRIVE = 0.18;
     const dest = new THREE.Vector3();
     let moving = false, charYaw = 0, targetYaw = 0;
+    let walkTime = 0;       // drives procedural animation
+    let walkBlend = 0;      // 0=idle, 1=walking — smoothly transitions
 
     // Click indicator
     const indMat = new THREE.MeshBasicMaterial({ color:0x00ffcc, transparent:true, opacity:0, side:THREE.DoubleSide, depthWrite:false });
@@ -574,6 +576,11 @@ function startGame(charPath) {
     function updateRemotePlayers(dt) {
         remotePlayers.forEach(rp => {
             if (rp.mixer) rp.mixer.update(dt);
+            // Procedural anim for remote players without skeleton
+            if (!rp.mixer && rp.pivot.children.length > 0) {
+                const isMoving = rp.curAnim === 'walk' || rp.curAnim === 'run';
+                applyProceduralAnimTo(rp.pivot.children[0], isMoving, rp._animState = rp._animState || {}, dt);
+            }
             // Smooth interpolation toward server position
             rp.pivot.position.x += (rp.tx - rp.pivot.position.x) * 14 * dt;
             rp.pivot.position.z += (rp.tz - rp.pivot.position.z) * 14 * dt;
@@ -685,6 +692,10 @@ function startGame(charPath) {
     function updateNPC(dt) {
         if (!npcPivot) return;
         if (npcMixer) npcMixer.update(dt);
+        // Procedural anim for NPC
+        if (!npcMixer && npcPivot.children.length > 0) {
+            applyProceduralAnimTo(npcPivot.children[0], npcMoving && !meeting, npcPivot._animState = npcPivot._animState || {}, dt);
+        }
 
         // Check meeting with player
         if (pivot) {
@@ -769,6 +780,49 @@ function startGame(charPath) {
         curAnim=name;
     }
 
+    // ── Procedural walk animation ─────────────────────────────────────────────
+    // Works on any GLB — no skeleton needed. Animates the mesh node inside pivot.
+    function applyProceduralAnim(dt) {
+        if (!pivot || pivot.children.length === 0) return;
+        const mesh = pivot.children[0]; // the actual GLB scene node
+
+        // Blend toward target (1 when moving, 0 when idle)
+        const blendTarget = moving ? 1 : 0;
+        walkBlend += (blendTarget - walkBlend) * Math.min(1, dt * 8);
+
+        if (moving) walkTime += dt * 6.5; // walk cycle speed
+
+        const b  = walkBlend;
+        const s  = Math.sin(walkTime);
+        const s2 = Math.sin(walkTime * 2); // double freq for bounce
+
+        // Body bob — up/down on each step
+        mesh.position.y = -0 + Math.abs(s2) * 0.06 * b;
+
+        // Forward lean when walking
+        mesh.rotation.x = -0.08 * b;
+
+        // Side sway
+        mesh.rotation.z = Math.sin(walkTime * 0.5) * 0.04 * b;
+
+        // Subtle whole-body twist (shoulder counter-rotation feel)
+        mesh.rotation.y = Math.sin(walkTime * 0.5) * 0.06 * b;
+    }
+
+    // Same thing for NPC and remote players — takes the pivot directly
+    function applyProceduralAnimTo(mesh, isMoving, state, dt) {
+        const blendTarget = isMoving ? 1 : 0;
+        state.blend = (state.blend || 0) + (blendTarget - (state.blend || 0)) * Math.min(1, dt * 8);
+        if (isMoving) state.t = (state.t || 0) + dt * 6.5;
+        const b  = state.blend;
+        const t  = state.t || 0;
+        const s2 = Math.sin(t * 2);
+        mesh.position.y = Math.abs(s2) * 0.06 * b;
+        mesh.rotation.x = -0.08 * b;
+        mesh.rotation.z = Math.sin(t * 0.5) * 0.04 * b;
+        mesh.rotation.y = Math.sin(t * 0.5) * 0.06 * b;
+    }
+
     function updateCharacter(dt){
         if(!pivot) return;
         if(moving){
@@ -790,6 +844,8 @@ function startGame(charPath) {
             }
         }
         document.getElementById('speed-text').textContent=moving?'Walking':'Idle';
+        // Apply procedural walk — only when no real skeletal animation
+        if (!mixer) applyProceduralAnim(dt);
     }
 
     function updateCamera(dt){
