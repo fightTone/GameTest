@@ -14,7 +14,7 @@ same goes to you and other characters and coworkers. we can comment on their tic
 if a user want to delete a ticket the character will place it on a bonfire outside his house where other can see its ashes and what are those deleted tickets being burnt
 
 
-
+generate character using gemini and prompt with your desired face to use. like for example your own face as a character
 
 
 another marketing strat is IF 

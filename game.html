@@ -122,6 +122,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 const ROSTER = [
     { id:'vamp', name:'Crimson Vanguard', desc:'Vampire warrior',
       path:'characters/Meshy_AI_Crimson_Vanguard_Vamp_0424042311_texture.glb' },
+    { id:'count', name:'Crimson Count', desc:'Animated vampire',
+      path:'characters/Meshy_AI_Crimson_Count_biped_Meshy_AI_Meshy_Merged_Animations.glb' },
 ];
 
 // ── Shared preview renderer ───────────────────────────────────────────────────
@@ -338,8 +340,9 @@ function startGame(charPath) {
                     const n=clip.name.toLowerCase();
                     if(n.includes('idle')) map.idle=clip;
                     else if(n.includes('run')) map.run=clip;
+                    else if(n.includes('casual')) map.walk=clip;  // prefer casual walk
                     else if(n.includes('walk')&&n.includes('back')) map.walkBack=clip;
-                    else if(n.includes('walk')) map.walk=clip;
+                    else if(n.includes('walk')&&!map.walk) map.walk=clip;
                     if(!map._f) map._f=clip;
                 });
                 ['idle','walk','run'].forEach(k=>{const c=map[k]||map._f; if(c) anims[k]=mixer.clipAction(c);});
@@ -519,10 +522,11 @@ function startGame(charPath) {
                 const map = {};
                 gltf.animations.forEach(clip => {
                     const n = clip.name.toLowerCase();
-                    if (n.includes('idle'))                        map.idle = clip;
-                    else if (n.includes('run'))                    map.run  = clip;
+                    if (n.includes('idle'))                          map.idle = clip;
+                    else if (n.includes('run'))                      map.run  = clip;
+                    else if (n.includes('casual'))                   map.walk = clip;
                     else if (n.includes('walk')&&n.includes('back')) map.walkBack = clip;
-                    else if (n.includes('walk'))                   map.walk = clip;
+                    else if (n.includes('walk')&&!map.walk)          map.walk = clip;
                     if (!map._f) map._f = clip;
                 });
                 ['idle','walk','run'].forEach(k => { const c=map[k]||map._f; if(c) ra[k]=rm.clipAction(c); });
